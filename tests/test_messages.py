@@ -12,6 +12,10 @@ CALLS = [
     ("greeting", ("Anita Sharma", "geyser", "9-11")), ("confirm_time", ("11-1",)), ("slot_full", ("2-4",)),
     ("confirmed", ("4-6",)), ("another_day", ("Sunday", "2-4")), ("another_day", ("Sunday", None)),
     ("ask_details", (["problem", "landmark"],)), ("ask_details", (["landmark"],)),
+    ("thanks", ("Rohan",)), ("ask_new", (["customer", "appliance"], None)), ("ask_new", (["problem", "address"], "geyser")),
+    ("offer", (["4-6"],)), ("offer", (SLOTS,)), ("nothing_free", ("geyser",)), ("when", ("4-6", None)),
+    ("when", ("2-4", "Sunday")), ("read_back", (["Rohan", "geyser"],)), ("near", ("City Mall",)), ("booked", ("4-6",)),
+    ("office_will_call", (None,)), ("office_will_call", ("Sunday",)),
     *[("ask_time", (free, keep, part)) for free in ([], ["9-11"], SLOTS) for keep in (None, "2-4")
       for part in (None, "before_lunch", "after_lunch")],
 ]

@@ -79,6 +79,62 @@ class English:
         day += f", {cls.SPOKEN[slot]}" if slot else ""
         return f"I have released tomorrow's visit. Our office will contact you to fix a time for: {day}. Goodbye."
 
+    # --- A new customer's first call ---
+
+    NEW_GREETING = "Hello, this is the repair service. You asked us about a repair."
+    WHICH_DAY = "Which other day would suit you?"
+    JUST_TAKEN = "Sorry, that time has just been taken."
+    NOT_NEEDED = "All right, I have closed your request. Thank you. Goodbye."
+    NEW_TO_HUMAN = "A colleague will call you to finish this. Nothing is booked yet. Goodbye."
+    ON_WAITING_LIST = "on our waiting list"
+
+    @classmethod
+    def thanks(cls, name: str) -> str:
+        return f"Thank you, {name}."
+
+    @classmethod
+    def ask_new(cls, missing: list[str], appliance: str | None) -> str:
+        questions = {
+            "customer": "may I have your name",
+            "appliance": "which appliance needs repair",
+            "problem": f"what is wrong with the {appliance}",
+            "address": "what is your address, with a landmark nearby",
+        }
+        text = ", and ".join(questions[m] for m in missing)
+        return f"{text[0].upper()}{text[1:]}?"
+
+    @classmethod
+    def offer(cls, open_slots: list[str]) -> str:
+        which = "that" if len(open_slots) == 1 else "one of those"
+        return f"Tomorrow I can offer {' or '.join(cls.SPOKEN[slot] for slot in open_slots)}. Would you like {which}, or another day?"
+
+    @classmethod
+    def nothing_free(cls, appliance: str) -> str:
+        return (f"Tomorrow is full for a {appliance} repair. Would another day suit you, or shall I put you on our"
+                " waiting list?")
+
+    @classmethod
+    def when(cls, slot: str | None, day: str | None) -> str:
+        return ", ".join(part for part in (day or "tomorrow", cls.SPOKEN.get(slot)) if part)
+
+    @classmethod
+    def read_back(cls, details: list[str]) -> str:
+        return f"Let me check: {', '.join(details)}. Press 1 if this is right, or tell me what to change."
+
+    @classmethod
+    def near(cls, landmark: str) -> str:
+        placed = ("near", "opposite", "behind", "beside", "next to", "in front of", "above", "below")
+        return landmark if landmark.lower().startswith(placed) else f"near {landmark}"
+
+    @classmethod
+    def booked(cls, slot: str) -> str:
+        return f"Thank you. Your visit is booked for tomorrow, {cls.SPOKEN[slot]}. We will call you again to confirm it. Goodbye."
+
+    @classmethod
+    def office_will_call(cls, day: str | None) -> str:
+        start = f"I have noted that you want: {day}." if day else "You are on our waiting list."
+        return f"Thank you. {start} Our office will contact you to fix a time. Goodbye."
+
 
 class Hindi:
     SPOKEN = {
@@ -153,6 +209,58 @@ class Hindi:
     def another_day(cls, day: str, slot: str | None) -> str:
         day += f", {cls.SPOKEN[slot]}" if slot else ""
         return f"कल की visit हटा दी गई है। {day} का समय तय करने के लिए हमारा office आपसे संपर्क करेगा। नमस्ते।"
+
+    # --- A new customer's first call ---
+
+    NEW_GREETING = "नमस्ते, यह repair service से call है। आपने repair के बारे में पूछा था।"
+    WHICH_DAY = "कौन सा और दिन ठीक रहेगा?"
+    JUST_TAKEN = "माफ़ कीजिए, वह समय अभी-अभी भर गया।"
+    NOT_NEEDED = "ठीक है, आपकी request बंद कर दी गई है। धन्यवाद। नमस्ते।"
+    NEW_TO_HUMAN = "इसे पूरा करने के लिए हमारी टीम का एक सदस्य आपको call करेगा। अभी कुछ book नहीं हुआ है। नमस्ते।"
+    ON_WAITING_LIST = "waiting list में"
+
+    @classmethod
+    def thanks(cls, name: str) -> str:
+        return f"धन्यवाद {name} जी।"
+
+    @classmethod
+    def ask_new(cls, missing: list[str], appliance: str | None) -> str:
+        questions = {
+            "customer": "आपका नाम क्या है",
+            "appliance": "कौन सा appliance ठीक करवाना है",
+            "problem": f"{appliance} में क्या ख़राबी है",
+            "address": "आपका पता क्या है, पास के landmark के साथ",
+        }
+        return f"{', और '.join(questions[m] for m in missing)}?"
+
+    @classmethod
+    def offer(cls, open_slots: list[str]) -> str:
+        return f"कल {' या '.join(cls.SPOKEN[slot] for slot in open_slots)} का समय खाली है। यह ठीक रहेगा, या कोई और दिन?"
+
+    @classmethod
+    def nothing_free(cls, appliance: str) -> str:
+        return f"{appliance} repair के लिए कल कोई समय खाली नहीं है। कोई और दिन ठीक रहेगा, या आपका नाम waiting list में लिख लें?"
+
+    @classmethod
+    def when(cls, slot: str | None, day: str | None) -> str:
+        return " ".join(part for part in (day or "कल", cls.SPOKEN.get(slot)) if part)
+
+    @classmethod
+    def read_back(cls, details: list[str]) -> str:
+        return f"एक बार check कर लेते हैं: {', '.join(details)}। सही है तो 1 दबाएँ, या बताइए क्या बदलना है।"
+
+    @classmethod
+    def near(cls, landmark: str) -> str:
+        return f"landmark {landmark}"
+
+    @classmethod
+    def booked(cls, slot: str) -> str:
+        return f"धन्यवाद। आपकी visit कल {cls.SPOKEN[slot]} के लिए book हो गई है। Confirm करने के लिए हम आपको फिर call करेंगे। नमस्ते।"
+
+    @classmethod
+    def office_will_call(cls, day: str | None) -> str:
+        start = f"आपकी पसंद note कर ली गई है: {day}।" if day else "आपका नाम waiting list में लिख लिया गया है।"
+        return f"धन्यवाद। {start} समय तय करने के लिए हमारा office आपसे संपर्क करेगा। नमस्ते।"
 
 
 class EnglishShort(English):

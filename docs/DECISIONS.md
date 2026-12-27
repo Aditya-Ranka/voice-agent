@@ -148,3 +148,22 @@ Each choice, why it was made and what else was considered. One later step in dec
 **Known weakness:** 3 of the 30 were noted as confused but also taken as a question for the FAQ, such as "Sorry, what is this call about?". The visit is not affected, but the office gets a question nobody needs to answer. Someone who keeps asking this way is not counted as unclear, so that call reaches a person only at the 12-turn limit.
 
 **My decision:** if a reply shows a mood and the FAQ has nothing on it, the agent skips that sentence and goes on. The office still gets the question. The cost is that a real question asked in such a reply is passed on without telling the customer. If the FAQ has even part of an answer, or the search itself fails, the customer is told as before.
+
+## Added for a new customer's first call
+
+| Choice | Made by | Why |
+|---|---|---|
+| The demo data has 9 visits, and the new customer becomes the 10th | Me | All of tomorrow was full. The normal data keeps its 10 visits, so the assignment and the 8 cases are unchanged |
+| Read everything back, and save only after a yes | Me | A wrong name or address would be saved for good |
+| Start in English, then follow the customer and save that language | Me | Nothing is known about them yet |
+| One new step in the call graph, not a third graph | Claude | It is still one call with one customer. Listening, safety, "do not call" and the FAQ are reused |
+| An `enquiries` table | Claude | The first replies arrive before there is a customer or a visit. A reply belongs to one or the other, and the database checks that |
+| Customer, visit and booking in one transaction | Claude | If the slot was taken during the call, none of the three is saved, and the agent offers what is left |
+| A "yes" counts only for exactly what was read out | Claude | "Yes, but it is Rohit" is a correction. The new details are read back first |
+| Its own prompt and JSON format | Claude | Changing the shared ones would have made the earlier results and training samples out of date |
+
+**A bug found by a test:** the test stops the program at every save in turn and continues the call. If it stopped just after booking, the agent found the slot "full", because the customer's own booking was in it. It now checks first whether they are already saved.
+
+**Found by the first call with the real model:** "14 MG Road, near the Shiv temple" was taken as Hinglish because of the names, so the agent changed to Hindi. The prompt now has an example of this. "Not working" was also accepted as the fault, so code now ignores such phrases and the agent asks what is wrong.
+
+**Checked with the real model** (20b, temporary data, typed replies): one call in English with a corrected house number and the confirmation call after it, and one in Hindi with a question about the fee in the middle. Both were saved correctly.

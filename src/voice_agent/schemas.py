@@ -38,6 +38,13 @@ class CustomerReply(BaseModel):
     language: Literal["hindi", "english", "hinglish"]
 
 
+class NewCustomerReply(CustomerReply):
+    """A reply in a new customer's first call, where we also need to know who they are."""
+
+    name: str | None = Field(description="The customer's own name, in English letters")
+    address: str | None = Field(description="House and street or area, in English letters, without the landmark")
+
+
 class FaqChoice(BaseModel):
     """Which of the entries found answer the question. The agent then reads those out."""
 

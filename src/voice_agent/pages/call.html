@@ -40,17 +40,22 @@ const microphone = new Microphone(), voice = new Audio();
 const RESULT = {
   confirmed: "Visit confirmed", cancelled: "Visit cancelled", another_day: "Another day requested",
   urgent: "Urgent: passed to a person", do_not_call: "This customer will not be called again",
+  booked: "New customer saved and booked", waiting_list: "New customer saved, on the waiting list",
   needs_human: "Passed to a person", no_answer: "No answer", failed: "Technical problem: passed to a person",
 };
 let call = null, busy = false;
 
 for (const key of "1234567890") {
   const button = document.createElement("button");
-  const word = { 1: "Confirm", 2: "Cancel", 3: "Reschedule" }[key];
-  button.append(key);
-  if (word) button.append(Object.assign(document.createElement("small"), { textContent: word }));
+  button.append(key, document.createElement("small"));
   button.onclick = () => reply(key, `Pressed ${key}`);
   $("keys").append(button);
+}
+
+// A new customer has no visit to cancel or move: 1 only says that the details are right.
+function labelKeys(isNew) {
+  const words = isNew ? { 1: "Correct" } : { 1: "Confirm", 2: "Cancel", 3: "Reschedule" };
+  for (const button of $("keys").children) button.lastChild.textContent = words[button.firstChild.data] ?? "";
 }
 
 function show(text, who = "") {
@@ -100,11 +105,21 @@ function update(state) {
   listVisits().catch(() => {}); // Only refreshes the statuses in the list.
   const box = Object.assign(document.createElement("div"), { className: "result" });
   box.append(Object.assign(document.createElement("strong"), { textContent: RESULT[state.outcome] ?? state.outcome }), state.reason);
-  if (state.outcome === "no_answer" && state.attempt === 1) {
-    const again = Object.assign(document.createElement("button"), { className: "solid", textContent: "Call the second time" });
-    again.onclick = () => start(state.visit_id, 2);
-    box.append(document.createElement("br"), again);
+  if (state.new_customer) {
+    const card = document.createElement("dl");
+    for (const [label, value] of Object.entries(state.new_customer))
+      card.append(Object.assign(document.createElement("dt"), { textContent: label }),
+                  Object.assign(document.createElement("dd"), { textContent: value ?? "Not known" }));
+    box.append(card);
   }
+  const next = (label, about, attempt) => {
+    const button = Object.assign(document.createElement("button"), { className: "solid", textContent: label });
+    button.onclick = () => start(about, attempt);
+    box.append(document.createElement("br"), button);
+  };
+  if (state.outcome === "no_answer" && state.attempt === 1)
+    next("Call the second time", state.enquiry_id ? { enquiry_id: state.enquiry_id } : { visit_id: state.visit_id }, 2);
+  if (state.outcome === "booked") next("Later: the confirmation call", { visit_id: state.visit_id }, 1);
   $("talk-window").append(box);
   $("talk-window").scrollTop = $("talk-window").scrollHeight;
 }
@@ -122,10 +137,15 @@ async function speak(id, turn) {
   }
 }
 
-function start(visit, attempt = 1) {
+// `about` is a visit or an enquiry. Without either, somebody new has just asked about a repair.
+function start(about, attempt = 1) {
   $("talk-window").replaceChildren();
+  $("profile").textContent = "";
+  labelKeys(!about?.visit_id);
   return work("Calling", async () => {
-    update(await (await send("POST", "/browser-calls", { visit_id: Number(visit), attempt })).json());
+    about ??= await (await send("POST", "/enquiries")).json();
+    update(await (await send("POST", "/browser-calls", { ...about, attempt })).json());
+    if (about.visit_id) $("visit").value = about.visit_id;
     if (!call.outcome) await microphone.open();
   });
 }
@@ -141,7 +161,8 @@ async function answer(text) {
   update(await (await send("POST", `/browser-calls/${call.call_id}/reply`, { turn: call.turn, text })).json());
 }
 
-$("call").onclick = () => start($("visit").value);
+$("call").onclick = () => start($("visit").value === "new" ? null : { visit_id: Number($("visit").value) });
+$("visit").onchange = () => labelKeys($("visit").value === "new");
 $("hang-up").onclick = () => reply(null, "(hung up)");
 $("typed").onsubmit = (event) => {
   event.preventDefault();
@@ -185,12 +206,14 @@ addEventListener("pagehide", () => {
 
 async function listVisits() {
   const visits = await (await send("GET", "/visits")).json(), chosen = $("visit").value;
-  $("visit").replaceChildren(...visits.map((v) => new Option(`${v.name}, ${v.appliance}, ${v.slot} (${v.status})`, v.id)));
-  if (visits.some((v) => String(v.id) === chosen)) $("visit").value = chosen;
+  $("visit").replaceChildren(...visits.map((v) => new Option(`${v.name}, ${v.appliance}, ${v.slot} (${v.status})`, v.id)),
+                             new Option("New customer, who asked about a repair", "new"));
+  if ([...$("visit").options].some((option) => option.value === chosen)) $("visit").value = chosen;
   return visits;
 }
 
 try {
+  labelKeys(false);
   const visits = await listVisits();
   refresh();
   if (!visits.length) throw new Error("There are no visits. Load the mock data first: see the README.");

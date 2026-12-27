@@ -10,21 +10,31 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from voice_agent import clips, speech
 from voice_agent.call_graph import CallGraph, answer_call, call_profile, start_call
 from voice_agent.call_queue import CallQueue
 from voice_agent.db import mongo, postgres
 from voice_agent.graphs import open_graph
+from voice_agent.messages import English
 
 PAGES = Path(__file__).parent / "pages"
 MAX_AUDIO = 5_000_000  # Bytes. 30 seconds from a browser is far less.
 
 
 class NewCall(BaseModel):
-    visit_id: int
+    """About a visit, or about an enquiry for a new customer's first call."""
+
+    visit_id: int | None = None
+    enquiry_id: int | None = None
     attempt: Literal[1, 2] = 1
+
+    @model_validator(mode="after")
+    def about_one_thing(self):
+        if (self.visit_id is None) == (self.enquiry_id is None):
+            raise ValueError("Give a visit_id or an enquiry_id.")
+        return self
 
 
 class Reply(BaseModel):
@@ -101,12 +111,21 @@ def create_app(schema: str = "public", mongo_name: str = "voice_agent", queue_na
             " JOIN customers c ON c.id = v.customer_id WHERE s.status <> 'provisional' ORDER BY v.id"
         ).fetchall()
 
+    @app.post("/enquiries", status_code=201)
+    def enquire(calls: Queue) -> dict:
+        """Someone new asked about a repair. A real website or missed call would report it here."""
+        return {"enquiry_id": postgres.new_enquiry(calls.conn)}
+
     @app.post("/browser-calls", status_code=201)
     def start(new: NewCall, calls: Queue) -> dict:
-        if postgres.load_booking(calls.conn, new.visit_id) is None:
+        if new.enquiry_id is not None:
+            enquiry = postgres.load_enquiry(calls.conn, new.enquiry_id)
+            if enquiry is None or enquiry["customer_id"]:
+                raise HTTPException(404, "There is no open enquiry to call about.")
+        elif postgres.load_booking(calls.conn, new.visit_id) is None:
             raise HTTPException(404, "This visit has no booking to call about.")
         with open_graph(graph_kind, schema, mongo_name) as graph:
-            return shown(start_call(graph, new.visit_id, new.attempt))
+            return shown(start_call(graph, new.visit_id, new.attempt, new.enquiry_id))
 
     @app.post("/browser-calls/{call_id}/reply")
     def reply(call_id: str, reply: Reply, calls: Queue) -> dict:
@@ -188,11 +207,23 @@ def speech_errors():
         raise HTTPException(502, str(error)) from error
 
 
+def new_profile(state: dict) -> dict:
+    """What a new customer's first call saved about them."""
+    time = English.SPOKEN.get(state["slot"] or state.get("wanted_slot"))
+    day = state.get("wanted_day") or ("Tomorrow" if state["slot"] else "Waiting list")
+    return {
+        "Name": state["customer"], "Language": state["language"].capitalize(), "Address": state["address"],
+        "Landmark": state["landmark"], "Appliance": state["appliance"], "Problem": state["problem"],
+        "Visit": ", ".join(part for part in (day, time) if part),
+    }
+
+
 def shown(state: dict) -> dict:
     """What the page needs to know about a call."""
     outcome = state.get("outcome")
     return {
-        "call_id": state["call_id"], "visit_id": state["visit_id"], "attempt": state["attempt"],
+        "call_id": state["call_id"], "visit_id": state["visit_id"], "enquiry_id": state.get("enquiry_id"),
+        "attempt": state["attempt"], "new_customer": new_profile(state) if state.get("customer_id") else None,
         "turn": state["turn"], "say": state["say"], "language": state.get("language", "english"),
         "profile": call_profile(state), "outcome": outcome, "reason": state.get("reason") if outcome else None,
     }

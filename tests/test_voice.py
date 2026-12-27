@@ -17,6 +17,7 @@ from voice_agent.call_graph import CallGraph, spoken_key
 from voice_agent.call_queue import CallQueue
 from voice_agent.db import mongo, postgres
 from voice_agent.models import ModelsFailed
+from voice_agent.schemas import NewCustomerReply
 
 # --- Sarvam ---
 
@@ -123,7 +124,8 @@ class Line:
 def place():
     mongo_name = f"voice_agent_check_{uuid.uuid4().hex[:6]}"
     models = {"hear": fakes.hear}
-    kind = partial(CallGraph, extract=lambda question, reply: models["hear"](question, reply), answer=fakes.answer)
+    kind = partial(CallGraph, extract=lambda question, reply: models["hear"](question, reply), answer=fakes.answer,
+                   extract_new=lambda question, reply: models["hear_new"](question, reply))
     with seeded_schema() as schema, postgres.connect(schema, autocommit=True) as pg, mongo.client() as client:
         queue = CallQueue(pg, f"{schema}_calls")
         try:
@@ -159,6 +161,31 @@ def test_a_whole_call_in_the_browser(line, monkeypatch):
     assert line.reply(heard["text"])["outcome"] == "confirmed"
     assert line.status(1) == "confirmed" and len(line.saved()) == 3
     assert len(line.db.transcripts.find_one({"_id": said["call_id"]})["turns"]) == 4
+
+
+def test_a_new_customer_is_saved_and_called_back(line):
+    postgres.seed(line.pg, reset=True, demo=True)
+    said = {"I am Rohan": {"name": "Rohan", "appliance": "washing machine"},
+            "It leaks": {"problem": "leaking", "address": "14 MG Road", "landmark": "Shiv temple"},
+            "4 to 6": {"preferred_slot": "4-6"}}
+    line.models["hear_new"] = lambda question, reply: NewCustomerReply(**fakes.EMPTY | {"name": None, "address": None} | said[reply])
+    enquiry = line.api.post("/enquiries").json()
+    line.state = line.api.post("/browser-calls", json=enquiry).json()
+    assert line.state["say"].startswith("Hello") and line.state["new_customer"] is None
+    for reply in (*said, "1"):
+        state = line.reply(reply)
+    assert state["outcome"] == "booked" and state["new_customer"] == {
+        "Name": "Rohan", "Language": "English", "Address": "14 MG Road", "Landmark": "Shiv temple",
+        "Appliance": "washing machine", "Problem": "leaking", "Visit": "Tomorrow, 4 to 6 pm"}
+    assert line.api.post("/browser-calls", json=enquiry).status_code == 404  # They are a customer now.
+    assert state["visit_id"] in [visit["id"] for visit in line.api.get("/visits").json()]
+    assert "Hello Rohan" in line.start(state["visit_id"])["say"] and line.reply("1")["outcome"] == "confirmed"
+
+
+def test_a_call_is_about_one_thing(line):
+    for body in ({}, {"visit_id": 1, "enquiry_id": 1}):
+        assert line.api.post("/browser-calls", json=body).status_code == 422
+    assert line.api.post("/browser-calls", json={"enquiry_id": 999}).status_code == 404
 
 
 def test_a_reply_sent_twice_does_not_answer_the_next_question(line):

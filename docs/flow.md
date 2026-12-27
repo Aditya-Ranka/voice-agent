@@ -6,6 +6,11 @@
 flowchart TD
     start([Start]) --> dnc{Asked not to<br/>be called?}
     dnc -- yes --> save
+    dnc -- a new customer --> intake[New customer<br/>who, where, when, read back]
+    intake --> listen
+    intake -- saved after a yes,<br/>or unclear twice --> save
+    understand -- new customer --> intake
+    faq --> intake
     dnc -- no --> calling[Calling agent<br/>1 confirm, 2 cancel, 3 reschedule]
     calling --> listen[/Wait for the reply/]
     detail[Detail agent<br/>time, problem, landmark] --> listen
@@ -28,6 +33,7 @@ flowchart TD
 
 - The checks after "Understand" run in that order, so danger always comes first.
 - "Understand" also notes whether the customer is busy, confused or frustrated. That changes the wording and the order of the questions, not the arrows above. The one exception: a confused customer gets one extra chance before an unclear reply ends the call.
+- "New customer" replaces the calling and detail agents in the first call after an enquiry. The checks after "Understand" are the same ones, in the same order.
 - "Wait for the reply" pauses the graph. Its state is in PostgreSQL, so a stopped call can continue later.
 - An unanswered call is tried once more. If both models fail, the call is saved, sent to a person and marked as failed in LangSmith.
 

@@ -60,13 +60,14 @@ You need [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com), and fre
    uv run python -m voice_agent.cli seed
    ```
 
-`seed --reset` deletes this project's PostgreSQL tables and loads them again. Use it on a new day, because the visits are always for tomorrow (India time).
+`seed --reset` deletes this project's PostgreSQL tables and loads them again. Add `--demo` to leave out one of the 10 visits, so that a [new customer](#a-new-customers-first-call) can take its slot. Use it on a new day, because the visits are always for tomorrow (India time).
 
 ## Using it
 
 | Command (after `uv run python -m voice_agent.cli`) | What it does |
 |---|---|
 | `call 6` | Play customer 6. Type `1`, `2`, `3` or a sentence; Enter alone means silence |
+| `call --new` | Play a new customer, who has no visit yet |
 | `call 6 --resume CALL_ID` | Continue a call that was cut off |
 | `plan` | Build the schedule, asking you about unclear or urgent cases |
 | `schedule` | Tomorrow's schedule by technician, using [queries.sql](sql/queries.sql) |
@@ -126,6 +127,25 @@ Every call has a profile: Hindi-speaking, busy, confused, frustrated, each on or
 - All lines are still written by hand. Safety advice, "do not call", handovers and FAQ answers are the same for everyone.
 - A mood often sounds like a question ("can you make this fast?"). If the FAQ has nothing on it, the agent does not say "I am passing your question to a colleague" and simply goes on. The office still gets the question.
 - The agent gives a confused customer examples, such as "a temple". The model never sees them, so it cannot mistake them for the customer's landmark.
+
+## A new customer's first call
+
+Someone who asked about a repair is not in the data yet. The agent calls, takes their details, and turns them into a customer with a visit. After that they are an ordinary customer: they get the normal confirmation call and appear in the schedule.
+
+```mermaid
+flowchart LR
+    E[Enquiry:<br/>only a phone number] --> Q[Name, appliance,<br/>fault, address, time]
+    Q --> R{Read back:<br/>is this right?}
+    R -- a correction --> Q
+    R -- yes --> S[(Customer, visit and booking,<br/>in one transaction)]
+    S --> C[Later: the normal<br/>confirmation call]
+```
+
+- To try it, load the data with `seed --reset --demo`, run `serve` and choose **New customer**. The free slot is 4 to 6 pm with a technician who repairs washing machines, geysers and microwaves.
+- **Nothing is saved as a customer before they agree to the read-back.** If they hang up, report danger or ask not to be called, there is no profile, and the office sees the call.
+- The agent offers only times that are free with a technician who has the skill. If there are none, they join the waiting list. If they name another day, the office arranges it.
+- It starts in English, follows the customer, and saves the language they end up using.
+- This call has its own prompt and JSON format. The other calls keep theirs, so their results and the training samples still apply.
 
 ## Talk to the agent
 
@@ -203,6 +223,8 @@ In a [check with real worker programs](results/scaling.md) and a fake model, thr
 - Each worker holds 3 database connections, and Supabase's free session pooler allows 15 in all. So run at most 3 workers next to the web server.
 - The API has no login, so it only listens on your own computer.
 - The workers' customers are simulated. On a real phone, continuing a call would mean ringing back.
+- A new customer can take a free slot while others are on the waiting list. That list is filled once, in the evening, from the slots still free. A real service might offer the slot to the longest-waiting customer first.
+- The first call was tried twice with the real model, in English and in Hindi, with typed replies. It does not recognise someone who is already a customer.
 - Waiting-list customers are given a slot before anyone asks them, so they are marked CONFIRM FIRST.
 
 ## Where things are

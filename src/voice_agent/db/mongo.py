@@ -21,23 +21,30 @@ def _save(db: Database, collection: str, doc_id: str, fields: dict) -> None:
     db[collection].replace_one({"_id": doc_id}, doc, upsert=True)
 
 
-def save_transcript(db: Database, call_id: str, visit_id: int, outcome: str, turns: list[dict],
-                    profile: dict[str, bool]) -> None:
-    _save(db, "transcripts", call_id, {"visit_id": visit_id, "outcome": outcome, "profile": profile, "turns": turns})
+def _enquiry(enquiry_id: int | None) -> dict:
+    """Only a new customer's first call has one."""
+    return {"enquiry_id": enquiry_id} if enquiry_id else {}
 
 
-def save_extraction(db: Database, call_id: str, turn: int, visit_id: int, reply: str, extracted: dict) -> None:
+def save_transcript(db: Database, call_id: str, visit_id: int | None, outcome: str, turns: list[dict],
+                    profile: dict[str, bool], enquiry_id: int | None = None) -> None:
+    _save(db, "transcripts", call_id,
+          {"visit_id": visit_id, **_enquiry(enquiry_id), "outcome": outcome, "profile": profile, "turns": turns})
+
+
+def save_extraction(db: Database, call_id: str, turn: int, visit_id: int | None, reply: str, extracted: dict,
+                    enquiry_id: int | None = None) -> None:
     _save(db, "extractions", f"{call_id}:{turn}",
-          {"call_id": call_id, "turn": turn, "visit_id": visit_id, "reply": reply, "extracted": extracted})
+          {"call_id": call_id, "turn": turn, "visit_id": visit_id, **_enquiry(enquiry_id), "reply": reply, "extracted": extracted})
 
 
 def log_decision(
     db: Database, run_id: str, about: str, *, visit_id: int | None, decision: str, reason: str,
-    sent_to_human: bool, blocking: bool,
+    sent_to_human: bool, blocking: bool, enquiry_id: int | None = None,
 ) -> None:
     """`run_id` is the call or the scheduling run; `about` is what was decided within it."""
     _save(db, "decision_logs", f"{run_id}:{about}",
-          {"run_id": run_id, "visit_id": visit_id, "decision": decision, "reason": reason,
+          {"run_id": run_id, "visit_id": visit_id, **_enquiry(enquiry_id), "decision": decision, "reason": reason,
            "sent_to_human": sent_to_human, "blocking": blocking})
 
 

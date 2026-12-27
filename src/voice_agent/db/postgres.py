@@ -12,6 +12,11 @@ from psycopg.rows import dict_row
 from voice_agent.config import require
 
 ROOT = Path(__file__).parents[3]
+LEFT_OUT = 10  # In the demo data this visit is missing, so a new customer can become the 10th.
+
+
+class SlotTaken(Exception):
+    pass
 
 
 def connect(schema: str = "public", autocommit: bool = False) -> psycopg.Connection:
@@ -35,18 +40,21 @@ def json_seed() -> dict:
     return json.loads((ROOT / "data/seed.json").read_text())
 
 
-def seed(conn: psycopg.Connection, reset: bool = False) -> date:
+def seed(conn: psycopg.Connection, reset: bool = False, demo: bool = False) -> date:
     """Create the tables and load the mock data for tomorrow. Returns that date.
 
+    `demo` leaves out one visit, which frees a slot for a new customer's first call.
     One transaction, so a failure part-way leaves the database as it was.
     """
     data = json_seed()
+    if demo:
+        data["visits"] = [visit for visit in data["visits"] if visit["id"] != LEFT_OUT]
     day = tomorrow()
 
     with conn.transaction(), conn.cursor() as cur:
         if reset:
             cur.execute(
-                "DROP TABLE IF EXISTS faq_chunks, schedule, call_responses, waiting_list, visits,"
+                "DROP TABLE IF EXISTS faq_chunks, schedule, call_responses, enquiries, waiting_list, visits,"
                 " technician_slots, technicians, customers"
             )
             cur.execute("DROP TYPE IF EXISTS slot")
@@ -71,8 +79,6 @@ def seed(conn: psycopg.Connection, reset: bool = False) -> date:
             "INSERT INTO visits (id, customer_id, appliance) VALUES (%(id)s, %(id)s, %(appliance)s)",
             data["visits"],
         )
-        # We chose those IDs ourselves, so move the counter past them for later visits.
-        cur.execute("SELECT setval(pg_get_serial_sequence('visits', 'id'), max(id)) FROM visits")
         cur.executemany(
             "INSERT INTO schedule (visit_id, technician_id, visit_date, slot) VALUES (%s, %s, %s, %s)",
             [(v["id"], v["technician_id"], day, v["slot"]) for v in data["visits"]],
@@ -85,6 +91,9 @@ def seed(conn: psycopg.Connection, reset: bool = False) -> date:
                 for w in data["waiting_list"]
             ],
         )
+        # We chose those IDs ourselves, so move the counters past them for later rows.
+        for table in ("customers", "visits", "waiting_list"):
+            cur.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), max(id)) FROM {table}")
     return day
 
 
@@ -102,11 +111,12 @@ def load_booking(conn: psycopg.Connection, visit_id: int) -> dict | None:
     ).fetchone()
 
 
-def save_response(conn, call_id: str, turn: int, visit_id: int, kind: str, reply: str | None) -> None:
+def save_response(conn, call_id: str, turn: int, visit_id: int | None, kind: str, reply: str | None,
+                  enquiry_id: int | None = None) -> None:
     conn.execute(
-        "INSERT INTO call_responses (call_id, turn, visit_id, kind, reply) VALUES (%s, %s, %s, %s, %s)"
+        "INSERT INTO call_responses (call_id, turn, visit_id, enquiry_id, kind, reply) VALUES (%s, %s, %s, %s, %s, %s)"
         " ON CONFLICT (call_id, turn) DO NOTHING",
-        (call_id, turn, visit_id, kind, reply),
+        (call_id, turn, visit_id, enquiry_id, kind, reply),
     )
 
 
@@ -167,6 +177,102 @@ def finish_visit(
                 "UPDATE customers SET do_not_call = true WHERE id = (SELECT customer_id FROM visits WHERE id = %s)",
                 (visit_id,),
             )
+
+
+# A new customer's first call.
+
+
+def new_enquiry(conn) -> int:
+    """Someone asked about a repair. The number is made up, and like all of ours starts with 0000."""
+    return conn.execute(
+        "INSERT INTO enquiries (phone) SELECT '+91000009' || lpad((count(*) + 1)::text, 4, '0') FROM enquiries RETURNING id"
+    ).fetchone()["id"]
+
+
+def load_enquiry(conn, enquiry_id: int) -> dict | None:
+    return conn.execute("SELECT * FROM enquiries WHERE id = %s", (enquiry_id,)).fetchone()
+
+
+def close_enquiry(conn, enquiry_id: int) -> None:
+    """They do not want a visit, or no more calls."""
+    conn.execute("UPDATE enquiries SET status = 'closed' WHERE id = %s AND status = 'open'", (enquiry_id,))
+
+
+FREE_FOR_APPLIANCE = """
+    FROM technicians t
+    JOIN technician_slots ts ON ts.technician_id = t.id AND ts.visit_date = %(day)s
+    WHERE %(appliance)s = ANY (t.skills)
+      AND NOT EXISTS (SELECT FROM schedule s WHERE (s.technician_id, s.visit_date, s.slot)
+                                                 = (ts.technician_id, ts.visit_date, ts.slot))
+"""
+
+
+def slots_for(conn, appliance: str, day: date) -> list[str]:
+    """Free slots that day with a technician who can repair this appliance."""
+    rows = conn.execute(f"SELECT DISTINCT ts.slot {FREE_FOR_APPLIANCE} ORDER BY ts.slot", {"appliance": appliance, "day": day})
+    return [row["slot"] for row in rows]
+
+
+def is_repaired(conn, appliance: str) -> bool:
+    return conn.execute("SELECT 1 FROM technicians WHERE %s = ANY (skills) LIMIT 1", (appliance,)).fetchone() is not None
+
+
+def save_new_customer(
+    conn, enquiry_id: int, day: date, *, name: str, language: str, address: str, appliance: str,
+    problem: str | None, landmark: str | None, slot: str | None, wanted_day: str | None, wanted_slot: str | None,
+) -> dict | None:
+    """Turn an enquiry into a customer, with a booking, a wish for another day, or a place on the waiting list.
+
+    All in one transaction. Returns the enquiry with its new IDs, or None, with nothing saved, if
+    the slot was taken meanwhile. Doing this again returns the same customer.
+    """
+    details = {"enquiry": enquiry_id, "day": day, "name": name, "language": language, "address": address,
+               "appliance": appliance, "problem": problem, "landmark": landmark, "slot": slot,
+               "wanted_day": wanted_day, "wanted_slot": wanted_slot}
+    while True:
+        try:
+            with conn.transaction():
+                enquiry = conn.execute("SELECT * FROM enquiries WHERE id = %s FOR UPDATE", (enquiry_id,)).fetchone()
+                if enquiry["customer_id"]:
+                    return enquiry
+                details["customer"] = conn.execute(
+                    "INSERT INTO customers (name, phone, language, address)"
+                    " VALUES (%(name)s, %(phone)s, %(language)s, %(address)s) RETURNING id",
+                    details | {"phone": enquiry["phone"]},
+                ).fetchone()["id"]
+                visit_id = None
+                if slot or wanted_day:
+                    visit_id = conn.execute(
+                        "INSERT INTO visits (customer_id, appliance, problem, landmark, wanted_day, wanted_slot, status)"
+                        " VALUES (%(customer)s, %(appliance)s, %(problem)s, %(landmark)s, %(wanted_day)s, %(wanted_slot)s,"
+                        "         CASE WHEN %(wanted_day)s::text IS NULL THEN 'open' ELSE 'another_day' END) RETURNING id",
+                        details,
+                    ).fetchone()["id"]
+                else:
+                    conn.execute(
+                        "INSERT INTO waiting_list (customer_id, appliance, problem, waiting_since)"
+                        " VALUES (%(customer)s, %(appliance)s, %(problem)s, %(day)s::date - 1)",
+                        details,
+                    )
+                if slot:
+                    booked = conn.execute(
+                        "INSERT INTO schedule (visit_id, technician_id, visit_date, slot)"
+                        f" SELECT %(visit)s, ts.technician_id, ts.visit_date, ts.slot {FREE_FOR_APPLIANCE}"
+                        "  AND ts.slot = %(slot)s ORDER BY ts.technician_id LIMIT 1",
+                        details | {"visit": visit_id},
+                    )
+                    if booked.rowcount == 0:
+                        raise SlotTaken  # Undoes the customer and the visit.
+                return conn.execute(
+                    "UPDATE enquiries SET status = %s, customer_id = %s, visit_id = %s WHERE id = %s RETURNING *",
+                    ("booked" if slot else "waiting", details["customer"], visit_id, enquiry_id),
+                ).fetchone()
+        except SlotTaken:
+            return None
+        except errors.UniqueViolation as error:
+            if error.diag.constraint_name != "no_double_booking":
+                raise
+            # Another call took it first. Look again: a second technician may be free.
 
 
 # What the scheduling graph reads and writes.

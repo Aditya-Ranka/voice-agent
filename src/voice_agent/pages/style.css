@@ -31,6 +31,10 @@ p { margin: 0; }
 .line.waiting { color: var(--quiet); background: none; padding-left: 0; }
 .result { border-top: 3px solid var(--ink); padding-top: .9rem; margin-top: .4rem; }
 .result strong { display: block; font-size: 1.25rem; }
+.result button { margin-top: .9rem; }
+.result dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem 1.2rem; margin: .9rem 0 0; }
+.result dt { color: var(--quiet); }
+.result dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 
 .phone { background: var(--enamel); border: 5px solid var(--ink); border-radius: 30px 30px 14px 14px; padding: 1.2rem;
   display: flex; flex-direction: column; gap: .9rem; }

@@ -20,10 +20,10 @@ def type_reply(line: str) -> str | None:
     return input("You (Enter for silence): ") or None
 
 
-def seed(reset: bool) -> int:
+def seed(reset: bool, demo: bool) -> int:
     with postgres.connect() as conn:
         try:
-            day = postgres.seed(conn, reset=reset)
+            day = postgres.seed(conn, reset=reset, demo=demo)
         except (DuplicateObject, DuplicateTable):
             print("The tables already exist. Add --reset to delete them and start again.")
             return 1
@@ -32,7 +32,7 @@ def seed(reset: bool) -> int:
             queue = CallQueue(conn)
             queue.setup()
             queue.clear()
-    print(f"Loaded the mock data for {day}.")
+    print(f"Loaded the mock data for {day}." + (" One slot is free for a new customer." if demo else ""))
     return index_faq()
 
 
@@ -51,13 +51,18 @@ def ask_faq(question: str) -> int:
     return 0
 
 
-def call(visit_id: int, resume: str | None) -> int:
+def call(visit_id: int | None, resume: str | None) -> int:
+    """Without a visit, the call is a new customer's first one."""
+    enquiry_id = None
+    if visit_id is None and not resume:
+        with postgres.connect() as conn:
+            enquiry_id = postgres.new_enquiry(conn)
     with open_graph(CallGraph) as graph:
         try:
             if resume:
                 state = run_call(graph, visit_id, type_reply, call_id=resume)
             else:
-                state = call_customer(graph, visit_id, type_reply)
+                state = call_customer(graph, visit_id, type_reply, enquiry_id)
         except CallFailed as error:
             print(f"\nAgent: {error.say}\n\nThe call failed and was passed to a person. {error}")
             return 1
@@ -147,8 +152,10 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     seed_args = commands.add_parser("seed", help="create the tables and load the mock data for tomorrow")
     seed_args.add_argument("--reset", action="store_true", help="first delete the project's tables, their data and the queued calls")
+    seed_args.add_argument("--demo", action="store_true", help="leave out visit 10, so that a new customer can take its slot")
     call_args = commands.add_parser("call", help="play the customer in a text call")
-    call_args.add_argument("visit_id", type=int, help="1 to 10")
+    call_args.add_argument("visit_id", type=int, nargs="?", help="1 to 10")
+    call_args.add_argument("--new", action="store_true", help="play a new customer, who has no visit yet")
     call_args.add_argument("--resume", metavar="CALL_ID", help="continue a call that was cut off")
     commands.add_parser("faq", help="store the FAQ and price list again, after editing them")
     ask_args = commands.add_parser("ask", help="ask the FAQ and price list a question")
@@ -168,8 +175,10 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.command == "seed":
-        return seed(args.reset)
+        return seed(args.reset, args.demo)
     if args.command == "call":
+        if args.new == (args.visit_id is not None) and not args.resume:
+            parser.error("give a visit ID, --new or --resume")
         return call(args.visit_id, args.resume)
     if args.command == "faq":
         return index_faq()

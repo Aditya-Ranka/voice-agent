@@ -22,6 +22,7 @@ flowchart LR
 | Direction | Call | Purpose |
 |---|---|---|
 | Platform to us | `POST /webhooks/bookings` | Booking created, changed or cancelled |
+| Website or missed call to us | `POST /enquiries` | Somebody new asked about a repair, so call them (built, for the browser call) |
 | Phone provider to us | `POST /webhooks/calls` | Ringing, answered, no answer, ended |
 | We ask the platform | `GET /bookings?date=` and `GET /technicians?date=` | Load the day, and each evening catch any webhook that was missed |
 | We tell the platform | `PATCH /bookings/{id}` | Confirmed, cancelled or moved, with the reason |
