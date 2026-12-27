@@ -1,0 +1,444 @@
+"""Graph 1: one phone call with one customer.
+
+    check_do_not_call -> calling_agent <-> listen -> understand -> (one of the below)
+      safety, stop_calling                -> save_call
+      faq_lookup -> calling_agent or detail_agent, then listen again or save_call
+
+The model turns a reply into JSON (in `understand`) and answers questions from the FAQ
+(in `faq_lookup`). Which step comes next is
+decided by the plain Python functions named route_*.
+"""
+
+import logging
+import operator
+import re
+import uuid
+from collections.abc import Callable
+from typing import Annotated, TypedDict
+
+import langsmith
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from voice_agent import messages as say
+from voice_agent import rag
+from voice_agent.danger import mentions_danger
+from voice_agent.db import mongo, postgres
+from voice_agent.models import ModelsFailed, ask
+from voice_agent.prompts import reply_messages
+from voice_agent.schemas import CustomerReply
+
+log = logging.getLogger(__name__)
+
+KEYS = {"1": "confirm", "2": "cancel", "3": "reschedule"}
+AFTERNOON = {"2-4", "4-6"}
+MAX_TURNS = 12
+
+# Outcomes where nobody agreed to a visit, so it must wait for a person.
+NEEDS_PERSON = {"urgent", "do_not_call", "needs_human", "failed"}
+
+
+class CallFailed(Exception):
+    """Both models failed. Raised after saving, so the LangSmith trace shows a failed run."""
+
+
+class CallState(TypedDict, total=False):
+    call_id: str
+    visit_id: int
+    attempt: int
+    # The booking
+    customer: str
+    appliance: str
+    slot: str  # The slot they hold now.
+    # This turn
+    turn: int
+    say: str
+    reply: str | None
+    kind: str  # key, wrong_key, no_answer or speech
+    heard: dict | None  # A CustomerReply, when they spoke.
+    danger: bool
+    answer: str  # Reply to a side question, said before the next question.
+    # Progress
+    stage: str  # menu or details
+    decision: str | None  # confirm or reschedule
+    not_home: bool  # They withdrew: the old slot can no longer be kept by a plain "yes".
+    time_settled: bool
+    menu_misses: int
+    time_misses: int
+    detail_asks: int
+    # What they told us
+    problem: str | None
+    landmark: str | None
+    wanted_slot: str | None
+    wanted_day: str | None
+    do_not_call: bool
+    # The end
+    outcome: str | None
+    reason: str
+    transcript: Annotated[list[dict], operator.add]
+
+
+def extract_reply(question: str, reply: str) -> CustomerReply:
+    return ask("call", CustomerReply, reply_messages(question, reply))
+
+
+class CallGraph:
+    """The steps of a call, with the databases and model they use passed in for testing."""
+
+    def __init__(self, pg, mongo_db, extract: Callable[[str, str], CustomerReply] = extract_reply,
+                 answer: Callable[[str], rag.Answer] | None = None):
+        self.pg, self.mongo, self.extract = pg, mongo_db, extract
+        self.answer = answer or (lambda question: rag.answer(pg, question))
+
+    # --- Steps ---
+
+    def check_do_not_call(self, state: CallState) -> dict:
+        booking = postgres.load_booking(self.pg, state["visit_id"])
+        if booking is None:
+            raise ValueError(f"Visit {state['visit_id']} has no booking to call about.")
+        update = {
+            "customer": booking["name"], "appliance": booking["appliance"], "slot": booking["slot"],
+            "problem": booking["problem"], "landmark": booking["landmark"],
+            "stage": "menu", "turn": 0, "menu_misses": 0, "time_misses": 0, "detail_asks": 0, "say": "",
+        }
+        if booking["do_not_call"]:
+            update |= end("do_not_call", "Not called: the customer asked us not to call.")
+        return update
+
+    def calling_agent(self, state: CallState) -> dict:
+        """The menu, and every change of mind: confirm, cancel, reschedule or not home."""
+        if state["turn"] == 0:
+            return {"say": say.greeting(state["customer"], state["appliance"], state["slot"])}
+
+        heard = heard_reply(state)
+        choice = KEYS.get(state["reply"]) if state["kind"] == "key" else heard.intent if heard else None
+        gave_time = bool(heard and (heard.preferred_slot or heard.preferred_date or heard.slot_is_vague))
+        if choice in ("other", "question", "not_home") and gave_time:
+            choice = "reschedule"  # "I'm out, come on Sunday"
+        not_home = state.get("not_home", False) or bool(heard and heard.intent == "not_home")
+
+        if choice == "cancel":
+            return {"say": say.CANCELLED} | end("cancelled", "The customer cancelled.")
+        if choice == "reschedule" or (choice == "confirm" and not not_home):
+            return {"decision": choice, "not_home": not_home, "time_settled": choice == "confirm"}
+
+        # Still at the menu. After "I won't be home", a plain "yes" does not confirm.
+        menu = say.NOT_HOME_MENU if not_home else say.MENU
+        update = {"stage": "menu", "decision": None, "time_settled": False, "not_home": not_home}
+        if (not_home and not state.get("not_home")) or choice == "question":
+            return update | {"say": join(state["answer"], menu)}
+        misses = state["menu_misses"] + 1
+        if misses >= 2:
+            return update | {"say": say.TO_HUMAN} | end(
+                "needs_human", f"No clear choice after two tries. Last reply: {state['reply']}"
+            )
+        return update | {"menu_misses": misses, "say": join(state["answer"], say.NOT_UNDERSTOOD, menu)}
+
+    def detail_agent(self, state: CallState) -> dict:
+        """Settle the time, then collect the problem and landmark, asking for each at most twice."""
+        heard = heard_reply(state)
+        update = {"stage": "details"} | self.settle_time(state, heard)
+        time_question = update.pop("time_question", "")
+        now = {**state, **update}
+        if now["time_misses"] >= 2:
+            return update | {"say": say.TO_HUMAN} | end(
+                "needs_human", f"No clear time after two tries. Last reply: {state['reply']}"
+            )
+
+        missing = [field for field in ("problem", "landmark") if not now.get(field)]
+        if now["time_settled"] and (not missing or now["detail_asks"] >= 2):
+            return update | self.agreed(now, missing)
+
+        first = state["stage"] == "menu"
+        opening = say.confirm_time(now["slot"]) if first and now["decision"] == "confirm" else ""
+        questions = join(state["answer"], time_question, opening)
+        if missing:
+            questions = join(questions, say.ask_details(missing))
+            only_a_question = heard is not None and heard.intent == "question"
+            update["detail_asks"] = now["detail_asks"] + (0 if only_a_question else 1)
+        return update | {"say": questions}
+
+    def settle_time(self, state: CallState, heard: CustomerReply | None) -> dict:
+        """Work out when they want the visit. Adds `time_question` if that is still open."""
+        settled = state["time_settled"]
+        keep = None if state.get("not_home") else state["slot"]
+        slot = heard.preferred_slot if heard else None
+        day = heard.preferred_date if heard else None
+
+        def ask_again(prefix: str = "", part: str | None = None, miss: bool = True, **more) -> dict:
+            free = postgres.open_slots(self.pg, state["visit_id"])
+            after = {"after_lunch": " after lunch", "before_lunch": " before lunch"}.get(part, "")
+            if part:
+                free = [s for s in free if (s in AFTERNOON) == (part == "after_lunch")]
+            return more | {
+                "decision": "reschedule", "time_settled": False, "wanted_day": None,
+                "time_misses": state["time_misses"] + miss,
+                "time_question": join(prefix, say.ask_time(free, keep, after)),
+            }
+
+        if day and day.strip().lower() != "tomorrow":
+            return {"wanted_day": day, "wanted_slot": slot, "time_settled": True}
+        if state.get("wanted_day") and day is None:  # "Sunday" earlier, then "2 to 4" means Sunday.
+            return {"wanted_slot": slot or state.get("wanted_slot")}
+        if slot:
+            if slot == state["slot"] or postgres.hold_slot(self.pg, state["visit_id"], slot):
+                return {"slot": slot, "time_settled": True, "wanted_day": None, "not_home": False}
+            return ask_again(say.slot_full(slot), wanted_slot=slot)
+        # An agreed time is only reopened by a hint of a different one. Models sometimes
+        # mark a reply as vague when it does not mention time at all.
+        if heard and heard.slot_is_vague and (heard.part_of_day or not settled):
+            return ask_again(part=heard.part_of_day)
+        if settled and not (heard and heard.intent == "reschedule"):
+            return {}
+        if heard and heard.intent == "confirm" and keep:
+            return {"time_settled": True}  # "Fine, keep the old time."
+        just_arrived = state["stage"] == "menu"
+        return ask_again(miss=not (just_arrived or (heard and heard.intent == "question")))
+
+    def agreed(self, state: dict, missing: list[str]) -> dict:
+        """The call ends with a time that the customer accepted."""
+        note = f" Not given: {', '.join(missing)}." if missing else ""
+        if state.get("wanted_day"):
+            time = f", {say.SPOKEN[state['wanted_slot']]}" if state.get("wanted_slot") else ""
+            return {"say": say.another_day(state["wanted_day"] + time)} | end(
+                "another_day", f"The customer asked for another day: {state['wanted_day']}{time}.{note}"
+            )
+        return {"say": say.confirmed(state["slot"])} | end(
+            "confirmed", f"The customer agreed to {state['slot']}.{note}"
+        )
+
+    def listen(self, state: CallState) -> dict:
+        """Pause until the customer replies.
+
+        This step does nothing else, because it starts again from the top when resumed.
+        """
+        reply = interrupt(state["say"])["text"]
+        return {
+            "reply": reply.strip() if reply and reply.strip() else None,
+            "turn": state["turn"] + 1,
+            "transcript": [{"agent": state["say"], "customer": reply}],
+        }
+
+    def understand(self, state: CallState) -> dict:
+        """Save the reply, then turn speech into JSON and note anything that matters."""
+        reply, turn = state["reply"], state["turn"]
+        kind = reply_kind(state)
+        postgres.save_response(self.pg, state["call_id"], turn, state["visit_id"], kind, reply)
+        update: dict = {"kind": kind, "heard": None, "danger": False, "answer": ""}
+
+        if kind == "no_answer":
+            return update | {"say": ""} | self.hung_up(state)
+        if kind == "speech":
+            update["danger"] = mentions_danger(reply)
+            try:
+                heard = self.extract(state["say"], reply)
+            except ModelsFailed as error:
+                if update["danger"]:  # The keyword check still works without a model.
+                    return update | {"problem": reply}
+                return update | {"say": say.FAILED} | end("failed", f"Both models failed. {error}")
+            mongo.save_extraction(self.mongo, state["call_id"], turn, state["visit_id"], reply, heard.model_dump())
+            update |= {
+                "heard": heard.model_dump(),
+                "danger": update["danger"] or heard.is_urgent,
+                "do_not_call": heard.do_not_call,
+                "problem": heard.problem or state.get("problem"),
+                "landmark": heard.landmark or state.get("landmark"),
+            }
+        if turn >= MAX_TURNS:
+            update |= {"say": say.TO_HUMAN} | end("needs_human", f"No result after {MAX_TURNS} turns.")
+        return update
+
+    def hung_up(self, state: CallState) -> dict:
+        if state["turn"] == 1:
+            tries = "twice" if state["attempt"] > 1 else "once"
+            return end("no_answer", f"No answer, tried {tries}.")
+        if state.get("time_settled"):
+            missing = [field for field in ("problem", "landmark") if not state.get(field)]
+            return self.agreed(state, missing) | {"say": ""}
+        return end("needs_human", "The call ended before anything was agreed.")
+
+    def safety(self, state: CallState) -> dict:
+        """Advise the customer and alert a person now, not after the other calls."""
+        reason = f"Possible danger: {state['reply']}"
+        self.log_outcome(state["call_id"], state["visit_id"], "urgent", reason, state["attempt"])
+        log.warning("URGENT, visit %s, %s: %s", state["visit_id"], state["customer"], reason)
+        return {"say": say.DANGER} | end("urgent", reason)
+
+    def stop_calling(self, state: CallState) -> dict:
+        return {"say": say.DO_NOT_CALL} | end("do_not_call", "The customer asked us not to call again.")
+
+    def faq_lookup(self, state: CallState) -> dict:
+        """Answer from the FAQ and price list. Whatever they do not cover goes to a person."""
+        question = state["heard"]["question"]
+        try:
+            found = self.answer(question)
+            why = "Not covered by the FAQ or price list" if not found.text else "Only partly covered"
+        except Exception as error:  # A broken search must not end the call.
+            log.warning("FAQ lookup failed: %s", error)
+            found, why = rag.Answer(None, complete=False), f"FAQ lookup failed ({type(error).__name__})"
+        if found.text and found.complete:
+            decision, reason, spoken = "question_answered", f"Answered from: {', '.join(found.entries)}", found.text
+        else:
+            decision, reason = "question_passed_on", f"{why}: {question}"
+            spoken = join(found.text, say.REST_NOT_KNOWN) if found.text else say.NO_ANSWER_KNOWN
+        mongo.log_decision(
+            self.mongo, state["call_id"], f"question-{state['turn']}", visit_id=state["visit_id"],
+            decision=decision, reason=reason,
+            sent_to_human=decision == "question_passed_on",
+            blocking=False,  # The visit can go ahead without the answer.
+        )
+        return {"answer": spoken}
+
+    def save_call(self, state: CallState) -> dict:
+        outcome, reason = state["outcome"], state["reason"]
+        will_retry = outcome == "no_answer" and state["attempt"] == 1
+        if not will_retry:
+            postgres.finish_visit(
+                self.pg, state["visit_id"], outcome, reason,
+                **{key: state.get(key) for key in ("problem", "landmark", "wanted_slot", "wanted_day")},
+                do_not_call=bool(state.get("do_not_call")),
+            )
+        self.log_outcome(state["call_id"], state["visit_id"], outcome, reason, state["attempt"])
+        last_words = [{"agent": state["say"], "customer": None}] if state["say"] else []
+        turns = state.get("transcript", []) + last_words
+        mongo.save_transcript(self.mongo, state["call_id"], state["visit_id"], outcome, turns)
+        return {}
+
+    def fail_run(self, state: CallState) -> dict:
+        raise CallFailed(state["reason"])
+
+    def log_outcome(self, call_id: str, visit_id: int, outcome: str, reason: str, attempt: int) -> None:
+        blocking = outcome in NEEDS_PERSON or (outcome == "no_answer" and attempt > 1)
+        mongo.log_decision(
+            self.mongo, call_id, "outcome", visit_id=visit_id, decision=outcome, reason=reason,
+            sent_to_human=blocking or outcome == "another_day",  # The office books the new day.
+            blocking=blocking,
+        )
+
+    # --- Wiring ---
+
+    def compile(self, checkpointer):
+        graph = StateGraph(CallState)
+        for step in (
+            self.check_do_not_call, self.calling_agent, self.detail_agent, self.listen, self.understand,
+            self.safety, self.stop_calling, self.faq_lookup, self.save_call, self.fail_run,
+        ):
+            graph.add_node(step.__name__, step)
+        graph.add_edge(START, "check_do_not_call")
+        graph.add_conditional_edges("check_do_not_call", route_start, ["calling_agent", "save_call"])
+        graph.add_conditional_edges("calling_agent", route_choice, ["listen", "detail_agent", "save_call"])
+        graph.add_conditional_edges("detail_agent", route_details, ["listen", "save_call"])
+        graph.add_edge("listen", "understand")
+        graph.add_conditional_edges(
+            "understand", route_reply,
+            ["safety", "stop_calling", "save_call", "faq_lookup", "calling_agent", "detail_agent"],
+        )
+        graph.add_conditional_edges("faq_lookup", route_agent, ["calling_agent", "detail_agent"])
+        graph.add_edge("safety", "save_call")
+        graph.add_edge("stop_calling", "save_call")
+        graph.add_conditional_edges("save_call", route_end, ["fail_run", END])
+        return graph.compile(checkpointer=checkpointer)
+
+
+# --- Routing: plain Python, in order of importance ---
+
+
+def route_start(state: CallState) -> str:
+    return "save_call" if state.get("outcome") else "calling_agent"
+
+
+def route_reply(state: CallState) -> str:
+    if state["danger"]:
+        return "safety"
+    if state.get("do_not_call"):
+        return "stop_calling"
+    if state.get("outcome"):
+        return "save_call"
+    if state["heard"] and state["heard"]["question"]:
+        return "faq_lookup"
+    return route_agent(state)
+
+
+def route_agent(state: CallState) -> str:
+    """Details go to the detail agent; the menu and changes of mind go to the calling agent."""
+    if state["stage"] == "menu":
+        return "calling_agent"
+    intent = state["heard"]["intent"]
+    new_reschedule = intent == "reschedule" and state["decision"] == "confirm"
+    left_tomorrow = intent == "not_home" and not state.get("wanted_day")
+    return "calling_agent" if intent == "cancel" or new_reschedule or left_tomorrow else "detail_agent"
+
+
+def route_choice(state: CallState) -> str:
+    if state.get("outcome"):
+        return "save_call"
+    return "detail_agent" if state.get("decision") else "listen"
+
+
+def route_details(state: CallState) -> str:
+    return "save_call" if state.get("outcome") else "listen"
+
+
+def route_end(state: CallState) -> str:
+    return "fail_run" if state["outcome"] == "failed" else END
+
+
+# --- Small helpers ---
+
+
+def end(outcome: str, reason: str) -> dict:
+    return {"outcome": outcome, "reason": reason}
+
+
+def join(*parts: str) -> str:
+    return " ".join(part for part in parts if part)
+
+
+def heard_reply(state: CallState) -> CustomerReply | None:
+    return CustomerReply(**state["heard"]) if state.get("heard") else None
+
+
+def reply_kind(state: CallState) -> str:
+    """Digits are key presses only at the menu. Later, "2" is more likely to mean a time."""
+    reply = state["reply"]
+    if reply is None:
+        return "no_answer"
+    if state["stage"] == "menu" and re.fullmatch(r"[\d*#]+", reply):
+        allowed = {"2", "3"} if state.get("not_home") else set(KEYS)
+        return "key" if reply in allowed else "wrong_key"
+    return "speech"
+
+
+# --- Running a call ---
+
+
+def run_call(graph, visit_id: int, get_reply: Callable[[str], str | None], *, attempt: int = 1,
+             call_id: str | None = None) -> dict:
+    """Run one call to its end. `get_reply` says a line and returns the reply, or None for silence.
+
+    Pass the call_id of an unfinished call to continue it. A finished one is left alone.
+    """
+    call_id = call_id or f"visit{visit_id}-try{attempt}-{uuid.uuid4().hex[:8]}"
+    config = {"configurable": {"thread_id": call_id}}
+    saved = graph.get_state(config)
+    if saved.values and not saved.next:
+        return saved.values
+    start = None if saved.values else {"call_id": call_id, "visit_id": visit_id, "attempt": attempt}
+
+    # Each pause would otherwise be a trace of its own. This keeps the call in one.
+    with langsmith.trace("call", inputs={"visit_id": visit_id, "attempt": attempt},
+                         metadata={"thread_id": call_id}) as trace:
+        state = graph.invoke(start, config)
+        while "__interrupt__" in state:
+            reply = get_reply(state["__interrupt__"][0].value)
+            state = graph.invoke(Command(resume={"text": reply}), config)
+        trace.end(outputs={"outcome": state["outcome"], "reason": state["reason"]})
+    return state
+
+
+def call_customer(graph, visit_id: int, get_reply: Callable[[str], str | None]) -> dict:
+    """Call, and call once more if nobody answers."""
+    state = run_call(graph, visit_id, get_reply)
+    if state["outcome"] == "no_answer":
+        state = run_call(graph, visit_id, get_reply, attempt=2)
+    return state

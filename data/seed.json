@@ -1,0 +1,25 @@
+{
+  "technicians": [
+    {"id": 1, "name": "Ramesh Yadav", "skills": ["washing machine", "refrigerator"], "slots": ["9-11", "11-1", "2-4", "4-6"]},
+    {"id": 2, "name": "Sunita Devi", "skills": ["air conditioner", "geyser", "refrigerator"], "slots": ["9-11", "11-1", "2-4"]},
+    {"id": 3, "name": "Imran Khan", "skills": ["washing machine", "microwave", "geyser"], "slots": ["11-1", "2-4", "4-6"]}
+  ],
+  "visits": [
+    {"id": 1, "name": "Anita Sharma", "language": "hindi", "address": "12 Shanti Nagar", "appliance": "washing machine", "technician_id": 1, "slot": "9-11"},
+    {"id": 2, "name": "Rahul Mehta", "language": "english", "address": "48 Lake View Road", "appliance": "refrigerator", "technician_id": 1, "slot": "11-1"},
+    {"id": 3, "name": "Pooja Verma", "language": "hindi", "address": "7 Gandhi Colony", "appliance": "washing machine", "technician_id": 1, "slot": "2-4"},
+    {"id": 4, "name": "Joseph Dsouza", "language": "english", "address": "31 Church Street", "appliance": "refrigerator", "technician_id": 1, "slot": "4-6"},
+    {"id": 5, "name": "Farhan Ali", "language": "hindi", "address": "5 Station Road", "appliance": "air conditioner", "technician_id": 2, "slot": "9-11"},
+    {"id": 6, "name": "Meena Iyer", "language": "english", "address": "22 Temple Street", "appliance": "geyser", "technician_id": 2, "slot": "11-1"},
+    {"id": 7, "name": "Suresh Patel", "language": "hindi", "address": "90 Market Lane", "appliance": "air conditioner", "technician_id": 2, "slot": "2-4"},
+    {"id": 8, "name": "Kavita Singh", "language": "hindi", "address": "16 Nehru Park", "appliance": "microwave", "technician_id": 3, "slot": "11-1"},
+    {"id": 9, "name": "Arjun Nair", "language": "english", "address": "3 Garden Avenue", "appliance": "geyser", "technician_id": 3, "slot": "2-4"},
+    {"id": 10, "name": "Deepak Gupta", "language": "hindi", "address": "64 Rose Apartments", "appliance": "washing machine", "technician_id": 3, "slot": "4-6"}
+  ],
+  "waiting_list": [
+    {"id": 11, "name": "Neha Joshi", "language": "hindi", "address": "19 Hill Road", "appliance": "washing machine", "problem": "Drum does not spin", "days_waiting": 9},
+    {"id": 12, "name": "Vikram Rao", "language": "english", "address": "8 Palm Residency", "appliance": "air conditioner", "problem": "Not cooling", "days_waiting": 6},
+    {"id": 13, "name": "Salma Sheikh", "language": "hindi", "address": "27 Old Bazaar", "appliance": "refrigerator", "problem": "Water leaking inside", "days_waiting": 4},
+    {"id": 14, "name": "Tara Menon", "language": "english", "address": "55 Green Park", "appliance": "water purifier", "problem": "No water flow", "days_waiting": 2}
+  ]
+}

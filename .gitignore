@@ -1,0 +1,17 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Personal files, not part of the submission
+Interview.html
+.DS_Store
+
+# Working notes, kept on my machine
+project-planning/

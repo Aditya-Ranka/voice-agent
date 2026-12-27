@@ -1,0 +1,28 @@
+{
+  "answerable": [
+    ["What is the visiting charge?", "Visit fee"],
+    ["Technician ke aane ka kitna charge hai?", "Visit fee"],
+    ["विज़िट की फीस कितनी है?", "Visit fee"],
+    ["Can I pay with Google Pay?", "How can I pay?"],
+    ["क्या मैं नकद दे सकता हूँ?", "How can I pay?"],
+    ["Agar same problem phir se aa gayi toh?", "Is there a warranty on the repair?"],
+    ["क्या रिपेयर पर वारंटी मिलेगी?", "Is there a warranty on the repair?"],
+    ["How many hours will the technician need?", "How long does a visit take?"],
+    ["Kitna time lagega repair mein?", "How long does a visit take?"],
+    ["मैं कैसे मानूँ कि टेक्नीशियन असली है?", "How do I know the technician is genuine?"],
+    ["Cancel karne ka paisa lagega kya?", "Is there a charge for cancelling or rescheduling?"],
+    ["Will you put in duplicate parts?", "Do you use original spare parts?"],
+    ["क्या घर पर किसी का होना ज़रूरी है?", "Do I need to be at home for the visit?"],
+    ["AC mein gas bharne ka kitna lagta hai?", "Air conditioner gas refill"],
+    ["गीज़र की सफाई का क्या रेट है?", "Geyser descaling"],
+    ["Washing machine cleaning price?", "Washing machine deep cleaning"]
+  ],
+  "not_covered": [
+    "Do you buy old refrigerators?",
+    "Kya aap TV bhi theek karte ho?",
+    "क्या आप रविवार को खुले रहते हैं?",
+    "Can I get a discount for senior citizens?",
+    "Aapka office kahan hai?",
+    "What is the technician's phone number?"
+  ]
+}
