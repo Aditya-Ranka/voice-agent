@@ -31,6 +31,10 @@ from voice_agent.schemas import CustomerReply
 log = logging.getLogger(__name__)
 
 KEYS = {"1": "confirm", "2": "cancel", "3": "reschedule"}
+# A customer may say the number instead of pressing it, and speech recognition writes it as a word.
+SPOKEN_KEYS = {
+    "one": "1", "ek": "1", "एक": "1", "two": "2", "do": "2", "दो": "2", "three": "3", "teen": "3", "तीन": "3",
+}
 AFTERNOON = {"2-4", "4-6"}
 MAX_TURNS = 12
 
@@ -213,8 +217,11 @@ class CallGraph:
         This step does nothing else, because it starts again from the top when resumed.
         """
         reply = interrupt(state["say"])["text"]
+        said = reply.strip() if reply and reply.strip() else None
+        if said and state["stage"] == "menu":
+            said = spoken_key(said) or said
         return {
-            "reply": reply.strip() if reply and reply.strip() else None,
+            "reply": said,
             "turn": state["turn"] + 1,
             "transcript": [{"agent": state["say"], "customer": reply}],
         }
@@ -398,6 +405,12 @@ def heard_reply(state: CallState) -> CustomerReply | None:
     return CustomerReply(**state["heard"]) if state.get("heard") else None
 
 
+def spoken_key(reply: str) -> str | None:
+    """The key for "One." or "दो", but only if they said nothing else."""
+    word = reply.strip(" .,!?।").lower()
+    return word if word.isascii() and word.isdigit() else SPOKEN_KEYS.get(word)
+
+
 def reply_kind(state: CallState) -> str:
     """Digits are key presses only at the menu. Later, "2" is more likely to mean a time."""
     reply = state["reply"]
@@ -420,10 +433,9 @@ def run_call(graph, visit_id: int, get_reply: Callable[[str], str | None], *, at
     """
     call_id = call_id or f"visit{visit_id}-try{attempt}-{uuid.uuid4().hex[:8]}"
     config = {"configurable": {"thread_id": call_id}}
-    saved = graph.get_state(config)
-    if saved.values and not saved.next:
-        return saved.values
-    start = None if saved.values else {"call_id": call_id, "visit_id": visit_id, "attempt": attempt}
+    # None means "continue from what is saved", which does nothing if the call is finished. Do not
+    # use `next` to see if it is: that is also empty just after a crash between two steps.
+    start = None if graph.get_state(config).values else {"call_id": call_id, "visit_id": visit_id, "attempt": attempt}
 
     # Each pause would otherwise be a trace of its own. This keeps the call in one.
     with langsmith.trace("call", inputs={"visit_id": visit_id, "attempt": attempt},
@@ -434,6 +446,34 @@ def run_call(graph, visit_id: int, get_reply: Callable[[str], str | None], *, at
             state = graph.invoke(Command(resume={"text": reply}), config)
         trace.end(outputs={"outcome": state["outcome"], "reason": state["reason"]})
     return state
+
+
+def start_call(graph, visit_id: int, attempt: int = 1) -> dict:
+    """Start a call that is answered one turn at a time, as from the browser. See answer_call."""
+    call_id = f"visit{visit_id}-try{attempt}-{uuid.uuid4().hex[:8]}"
+    return _step(graph, {"call_id": call_id, "visit_id": visit_id, "attempt": attempt}, call_id)
+
+
+def answer_call(graph, call_id: str, turn: int, reply: str | None) -> dict | None:
+    """Give the customer's reply to the line of this turn. Returns None if there is no such call.
+
+    The browser may send a reply twice, or again after an error. A reply to an earlier turn is
+    ignored, so it can never answer the next question by mistake.
+    """
+    if not graph.get_state({"configurable": {"thread_id": call_id}}).values:
+        return None
+    state = _step(graph, None, call_id)  # Finishes a turn that was cut off. Otherwise does nothing.
+    if state.get("outcome") or state["turn"] != turn:
+        return state
+    return _step(graph, Command(resume={"text": reply}), call_id)
+
+
+def _step(graph, start, call_id: str) -> dict:
+    config = {"configurable": {"thread_id": call_id}, "metadata": {"thread_id": call_id}}
+    try:
+        return graph.invoke(start, config)
+    except CallFailed:  # Everything is saved, and the customer still hears that a person takes over.
+        return graph.get_state(config).values
 
 
 def call_customer(graph, visit_id: int, get_reply: Callable[[str], str | None]) -> dict:

@@ -7,6 +7,7 @@ from contextlib import contextmanager
 os.environ["LANGSMITH_TRACING"] = "false"  # Before our imports: tests should not send traces.
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 
 from voice_agent.db import postgres
 
@@ -46,3 +47,27 @@ class Collection(dict):
     def replace_one(self, query, doc, upsert):
         assert upsert
         self[query["_id"]] = doc
+
+
+class Crash(Exception):
+    pass
+
+
+class CrashingSaver(InMemorySaver):
+    """Saves a graph's progress until `left` runs out, then fails every time, like a killed program."""
+
+    left = None
+
+    def _count(self):
+        if self.left is not None:
+            self.left -= 1
+            if self.left < 0:
+                raise Crash
+
+    def put(self, *args):
+        self._count()
+        return super().put(*args)
+
+    def put_writes(self, *args):
+        self._count()
+        return super().put_writes(*args)

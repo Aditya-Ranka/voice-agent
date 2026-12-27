@@ -73,6 +73,9 @@ You need [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com), and fre
 | `handoffs` | Cases sent to a person, from MongoDB |
 | `ask "How can I pay?"` | Try the FAQ and price list |
 | `cases` | Run the 8 test cases on freshly loaded data and write the results |
+| `serve` | Start the web API and the browser voice call on this computer |
+| `clips` | Test the speech recognition on your own recordings |
+| `worker` | Take calls from the queue, with simulated customers |
 
 In MongoDB Atlas, the filter for cases sent to a person is `{ "sent_to_human": true }` on `decision_logs`.
 
@@ -99,28 +102,90 @@ Unit tests cover the same cases with a fake model. They need only `DATABASE_URL`
 uv run pytest
 ```
 
+## Talk to the agent
+
+This needs a Sarvam key in `.env` (`SARVAM_API_KEY`; a new account comes with free credit). On freshly loaded data, run:
+
+```bash
+uv run python -m voice_agent.cli serve
+```
+
+Open `localhost:8000`, choose a customer to play and start the call. Press a key, hold the red button (or the space bar) to talk, or type.
+
+```mermaid
+flowchart LR
+    You -- recording --> STT[Sarvam speech to text]
+    STT -- text --> G[Call graph]
+    G -- agent line --> TTS[Sarvam text to speech]
+    TTS -- sound --> You
+```
+
+It is the same call graph as in the text calls. Speech is turned into text before it and back into speech after it.
+
+To test the speech recognition on your own voice, record the 10 sentences at `localhost:8000/record`, then run the `clips` command. The recordings stay out of Git, but the test sends them to Sarvam.
+
+On my voice, the call understood [10 of 10 sentences](results/speech_test.md) in Hindi, English and a mix. All 4 of the 64 words counted as wrong were the right word in the other script, such as "phone" for "फ़ोन". This is one person reading short sentences aloud, so noisy lines and other accents are untested.
+
+## Many calls at once
+
+`POST /calls` puts the day's calls in a queue. Any number of workers take calls from it, each running the same call graph. The queue is PGMQ, which lives inside PostgreSQL, so there is no extra server.
+
+```mermaid
+flowchart LR
+    API[Web API] -- queue the day --> Q[(Call queue)]
+    Q --> W1[Worker 1]
+    Q --> W2[Worker 2]
+    Q --> W3[Worker 3]
+    W1 & W2 & W3 --> G[Call graph]
+    W1 & W2 & W3 -- keeps failing --> P[(Parked calls)]
+    P -- a person retries --> Q
+```
+
+Start the server and as many workers as you like, each in its own terminal, on freshly loaded data:
+
+```bash
+uv run python -m voice_agent.cli serve
+uv run python -m voice_agent.cli worker --reply-seconds 2
+curl -X POST localhost:8000/calls
+```
+
+The API also has `GET /calls` (progress), `GET /parked`, `POST /parked/{id}/retry`, `GET /schedule` and `GET /handoffs`. Try them at `localhost:8000/docs`.
+
+In a [check with real worker programs](results/scaling.md) and a fake model, three workers took about half the time of one. When one was killed during a call, another finished that call, with no reply lost or saved twice.
+
 ## When something fails
 
 - **Rate limit:** wait as long as the provider asks, up to 30 seconds, then use the other model.
 - **Model error or invalid JSON:** try again once, then the other model twice, then a person.
 - **Crash during a call:** each step is saved, so the call resumes where it stopped, with nothing saved twice.
+- **A worker dies:** its job reappears after 30 seconds and another worker continues the call.
+- **A call keeps failing:** it is tried 3 times, with longer waits, then parked for a person. The visit is marked DO NOT SEND.
+- **Speech recognition fails:** the page says so and the call waits. Talk again, press a key or type.
+- **The agent's voice fails:** its lines still appear as text.
+- **A reply arrives twice, or again after an error:** it is used once, and never for the next question.
+- **The page is closed during a call:** that counts as hanging up.
 - **FAQ search down:** the question goes to a person and the call continues.
 - **Nobody reviews a case:** the visit is marked DO NOT SEND.
 
 ## Limits
 
-- Real speech and phone calls are not built yet.
+- The voice call is in the browser. Real phone calls are not built yet.
+- It is press-to-talk: the customer takes turns with the agent. The agent understands Hindi, but speaks English.
+- Customer audio is sent to Sarvam. This project does not store it, only the text.
 - The test cases are one run of scripted conversations, so they do not measure accuracy with real customers.
-- Groq's free tier allows 100 requests a day per model, enough for a few full runs.
+- Groq's free tier allows 10 requests a minute and 100 a day per model. More workers do not raise that limit.
+- Each worker holds 3 database connections, and Supabase's free session pooler allows 15 in all. So run at most 3 workers next to the web server.
+- The API has no login, so it only listens on your own computer.
+- The workers' customers are simulated. On a real phone, continuing a call would mean ringing back.
 - Waiting-list customers are given a slot before anyone asks them, so they are marked CONFIRM FIRST.
 
 ## Where things are
 
 | Path | Contents |
 |---|---|
-| [src/voice_agent](src/voice_agent) | `call_graph.py`, `schedule_graph.py`, `solver.py`, `rag.py`, `prompts.py`, `models.py` |
+| [src/voice_agent](src/voice_agent) | `call_graph.py`, `schedule_graph.py`, `solver.py`, `rag.py`, `call_queue.py`, `worker.py`, `api.py`, `speech.py`, `pages/`, `prompts.py`, `models.py` |
 | [docs/flow.md](docs/flow.md) | Flow diagram |
 | [docs/integration.md](docs/integration.md) | How this would plug into an existing booking platform |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Each choice, with its reason |
-| [results](results) | Test cases, LangSmith traces, embedding comparison |
+| [results](results) | Test cases, LangSmith traces, scaling check, speech test, embedding comparison |
 | [data/finetune_samples.jsonl](data/finetune_samples.jsonl) | 10 training examples: customer reply to JSON |

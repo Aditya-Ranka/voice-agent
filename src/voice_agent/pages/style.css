@@ -1,0 +1,62 @@
+/* After the yellow phone booths found all over India. */
+:root {
+  --booth: #ffcf1a; --enamel: #fffdf4; --ink: #16275c; --signal: #c4231b; --glass: #dfeaf5; --quiet: #56618a;
+  font: 17px/1.5 "Avenir Next", Avenir, "Segoe UI", "Noto Sans", sans-serif; color: var(--ink);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; background: var(--booth); }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 4px solid var(--signal); outline-offset: 3px; }
+h1 { font-size: 2rem; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; margin: 0; }
+p { margin: 0; }
+.solid { background: var(--ink); color: #fff; border: 0; border-radius: 6px; padding: .6rem 1.2rem; font-weight: 700; }
+.problem { color: var(--signal); font-weight: 600; min-height: 1.5em; }
+
+.booth { max-width: 1060px; margin: auto; padding: 2.2rem 1.5rem; display: grid; gap: 1.6rem 2.4rem;
+  grid-template-columns: 1fr 330px; }
+.booth header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; justify-content: space-between; }
+.dial { display: flex; gap: .6rem; }
+.dial select { background: var(--enamel); border: 2px solid var(--ink); border-radius: 6px; padding: .5rem; max-width: 100%; }
+
+.window { background: var(--glass); border: 5px solid var(--ink); border-radius: 10px; height: 34rem; padding: 1.4rem;
+  overflow-y: auto; display: flex; flex-direction: column; gap: .9rem; }
+.window .empty { margin: auto; max-width: 24rem; text-align: center; color: var(--quiet); }
+.line { max-width: 82%; padding: .65rem .95rem; border-radius: 4px 16px 16px 16px; background: var(--enamel); }
+.line.you { align-self: flex-end; background: var(--ink); color: #fff; border-radius: 16px 4px 16px 16px; }
+.line.waiting { color: var(--quiet); background: none; padding-left: 0; }
+.result { border-top: 3px solid var(--ink); padding-top: .9rem; margin-top: .4rem; }
+.result strong { display: block; font-size: 1.25rem; }
+
+.phone { background: var(--enamel); border: 5px solid var(--ink); border-radius: 30px 30px 14px 14px; padding: 1.2rem;
+  display: flex; flex-direction: column; gap: .9rem; }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.keys button { height: 4rem; border: 2px solid var(--ink); border-bottom-width: 5px; border-radius: 10px; background: #fff;
+  font-size: 1.45rem; font-weight: 700; line-height: 1.05; }
+.keys button:active:enabled { border-bottom-width: 2px; transform: translateY(3px); }
+.keys small { display: block; font-size: .78rem; font-weight: 600; }
+.keys button:last-child { grid-column: 2; }
+.talk { height: 6rem; border: 0; border-radius: 12px; background: var(--signal); color: #fff; font-size: 1.3rem; font-weight: 800;
+  touch-action: none; user-select: none; -webkit-user-select: none; }
+.talk.on { background: #fff; color: var(--signal); box-shadow: inset 0 0 0 6px var(--signal); }
+.typed { display: flex; gap: .5rem; }
+.typed input { flex: 1; min-width: 0; border: 2px solid var(--ink); border-radius: 6px; padding: .45rem .6rem; background: #fff; }
+.plain { background: none; border: 0; text-decoration: underline; padding: .3rem; }
+
+.sheet { max-width: 780px; margin: auto; padding: 2.2rem 1.5rem; display: grid; gap: 1.2rem; }
+.sheet ol { list-style: none; margin: 0; padding: 0; background: var(--enamel); border: 5px solid var(--ink); border-radius: 10px; }
+.sheet li { display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; align-items: center; padding: .9rem 1.2rem; }
+.sheet li + li { border-top: 2px solid var(--glass); }
+.sheet li p { font-size: 1.15rem; font-weight: 600; }
+.sheet li small { color: var(--quiet); }
+.sheet li .talk { height: 3rem; width: 12rem; font-size: 1rem; }
+.sheet li.done .talk:not(.on) { background: var(--ink); }
+.sheet audio { height: 2rem; grid-column: 1 / -1; width: 100%; }
+
+@media (max-width: 820px) {
+  .booth { grid-template-columns: 1fr; }
+  .window { height: 22rem; }
+  .sheet li { grid-template-columns: 1fr; }
+}

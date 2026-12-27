@@ -1,33 +1,18 @@
 """Commands for running the project: uv run python -m voice_agent.cli --help"""
 
 import argparse
+import os
 import sys
-from contextlib import contextmanager
 
-from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg.errors import DuplicateObject, DuplicateTable
 
-from voice_agent import cases, messages, rag
+from voice_agent import cases, clips, messages, rag
 from voice_agent.call_graph import CallFailed, CallGraph, call_customer, run_call
+from voice_agent.call_queue import CallQueue
 from voice_agent.db import mongo, postgres
+from voice_agent.graphs import open_graph
 from voice_agent.schedule_graph import ACTIONS, ScheduleGraph, run_schedule
-
-
-@contextmanager
-def open_graph(kind: type, schema: str = "public", mongo_name: str = "voice_agent"):
-    """CallGraph or ScheduleGraph, on the real databases.
-
-    Saved call states get their own schema, because Supabase's web API can see `public`.
-    """
-    with (
-        postgres.connect(schema, autocommit=True) as pg,
-        postgres.connect("langgraph", autocommit=True) as saver_conn,
-        mongo.client() as client,
-    ):
-        saver_conn.execute("CREATE SCHEMA IF NOT EXISTS langgraph")
-        saver = PostgresSaver(saver_conn)
-        saver.setup()
-        yield kind(pg, client[mongo_name]).compile(saver)
+from voice_agent.worker import Worker, scripted_customer
 
 
 def type_reply(line: str) -> str | None:
@@ -42,6 +27,11 @@ def seed(reset: bool) -> int:
         except (DuplicateObject, DuplicateTable):
             print("The tables already exist. Add --reset to delete them and start again.")
             return 1
+    if reset:  # Queued calls would point at visits that are gone.
+        with postgres.connect(autocommit=True) as conn:
+            queue = CallQueue(conn)
+            queue.setup()
+            queue.clear()
     print(f"Loaded the mock data for {day}.")
     return index_faq()
 
@@ -121,6 +111,28 @@ def handoffs() -> int:
     return 0
 
 
+def serve(port: int) -> int:
+    import uvicorn  # Here, so that the other commands do not wait for it to load.
+
+    uvicorn.run("voice_agent.api:app", host="127.0.0.1", port=port)
+    return 0
+
+
+def worker(seconds: float, until_empty: bool) -> int:
+    with (
+        open_graph(CallGraph) as graph, postgres.connect(autocommit=True) as conn, mongo.client() as client,
+    ):
+        queue = CallQueue(conn)
+        queue.setup()
+        name = f"worker {os.getpid()}"
+        print(f"[{name}] ready. Press Ctrl+C to stop; an unfinished call is continued by the next worker.")
+        try:
+            Worker(graph, queue, client["voice_agent"], scripted_customer(seconds), name=name).run(until_empty)
+        except KeyboardInterrupt:
+            print(f"\n[{name}] stopped.")
+    return 0
+
+
 def schedule() -> int:
     with postgres.connect() as conn:
         for row in conn.execute((postgres.ROOT / "sql/queries.sql").read_text()):
@@ -133,7 +145,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="voice_agent.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     seed_args = commands.add_parser("seed", help="create the tables and load the mock data for tomorrow")
-    seed_args.add_argument("--reset", action="store_true", help="first delete the project's tables and all their data")
+    seed_args.add_argument("--reset", action="store_true", help="first delete the project's tables, their data and the queued calls")
     call_args = commands.add_parser("call", help="play the customer in a text call")
     call_args.add_argument("visit_id", type=int, help="1 to 10")
     call_args.add_argument("--resume", metavar="CALL_ID", help="continue a call that was cut off")
@@ -144,6 +156,12 @@ def main() -> int:
     plan_args.add_argument("--resume", metavar="RUN_ID", help="continue a run that was stopped")
     commands.add_parser("cases", help="run the 8 test cases and write results/test_cases.md")
     commands.add_parser("handoffs", help="list the cases sent to a person, from MongoDB")
+    serve_args = commands.add_parser("serve", help="start the web API and the browser voice call")
+    serve_args.add_argument("--port", type=int, default=8000)
+    worker_args = commands.add_parser("worker", help="take calls from the queue, with simulated customers")
+    worker_args.add_argument("--reply-seconds", type=float, default=0, help="how long each customer thinks")
+    worker_args.add_argument("--until-empty", action="store_true", help="stop when no calls are left")
+    commands.add_parser("clips", help="test the speech recognition on the clips recorded at /record")
     commands.add_parser("schedule", help="show tomorrow's schedule by technician")
     args = parser.parse_args()
 
@@ -159,8 +177,14 @@ def main() -> int:
         return plan(args.resume)
     if args.command == "cases":
         return test_cases()
+    if args.command == "serve":
+        return serve(args.port)
+    if args.command == "worker":
+        return worker(args.reply_seconds, args.until_empty)
     if args.command == "handoffs":
         return handoffs()
+    if args.command == "clips":
+        return clips.run()
     return schedule()
 
 

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repair visit call</title>
+<link rel="stylesheet" href="/pages/style.css">
+</head>
+<body>
+<main class="booth">
+  <header>
+    <h1>Take the repair service's call</h1>
+    <div class="dial">
+      <select id="visit" aria-label="Customer to play"></select>
+      <button class="solid" id="call" disabled>Start call</button>
+    </div>
+  </header>
+  <section class="window" id="talk-window" aria-live="polite">
+    <p class="empty">Choose a customer to play, then start the call. Reply in Hindi, English or both.</p>
+  </section>
+  <section class="phone" aria-label="Phone">
+    <div class="keys" id="keys"></div>
+    <button class="talk" id="talk" disabled>Hold to talk</button>
+    <form class="typed" id="typed">
+      <input id="text" aria-label="Type a reply" placeholder="Or type a reply" autocomplete="off" disabled>
+      <button class="solid" disabled>Send</button>
+    </form>
+    <button class="plain" id="hang-up" disabled>Hang up without replying</button>
+    <p class="problem" id="problem" role="alert"></p>
+  </section>
+</main>
+<script type="module">
+import { send, Microphone, hold } from "/pages/voice.js";
+
+const $ = (id) => document.getElementById(id);
+const microphone = new Microphone(), voice = new Audio();
+const RESULT = {
+  confirmed: "Visit confirmed", cancelled: "Visit cancelled", another_day: "Another day requested",
+  urgent: "Urgent: passed to a person", do_not_call: "This customer will not be called again",
+  needs_human: "Passed to a person", no_answer: "No answer", failed: "Technical problem: passed to a person",
+};
+let call = null, busy = false;
+
+for (const key of "1234567890") {
+  const button = document.createElement("button");
+  const word = { 1: "Confirm", 2: "Cancel", 3: "Reschedule" }[key];
+  button.append(key);
+  if (word) button.append(Object.assign(document.createElement("small"), { textContent: word }));
+  button.onclick = () => reply(key, `Pressed ${key}`);
+  $("keys").append(button);
+}
+
+function show(text, who = "") {
+  const line = Object.assign(document.createElement("p"), { className: `line ${who}`, textContent: text });
+  $("talk-window").append(line);
+  $("talk-window").scrollTop = $("talk-window").scrollHeight;
+  return line;
+}
+
+function refresh() {
+  const open = call && !call.outcome && !busy;
+  document.querySelectorAll(".phone button, .phone input").forEach((element) => { element.disabled = !open; });
+  $("call").disabled = $("visit").disabled = busy || !$("visit").value || Boolean(call && !call.outcome);
+}
+
+// Runs one step at a time, and shows a problem without losing the call.
+async function work(waiting, step) {
+  busy = true;
+  $("problem").textContent = "";
+  refresh();
+  const line = show(waiting, "waiting");
+  try {
+    await step();
+  } catch (error) {
+    $("problem").textContent = error.message;
+  }
+  line.remove();
+  busy = false;
+  refresh();
+}
+
+function update(state) {
+  call = state;
+  if (state.say) {
+    show(state.say);
+    speak(state.call_id, state.turn);
+  }
+  if (!state.outcome) return;
+  microphone.close();
+  listVisits().catch(() => {}); // Only refreshes the statuses in the list.
+  const box = Object.assign(document.createElement("div"), { className: "result" });
+  box.append(Object.assign(document.createElement("strong"), { textContent: RESULT[state.outcome] ?? state.outcome }), state.reason);
+  if (state.outcome === "no_answer" && state.attempt === 1) {
+    const again = Object.assign(document.createElement("button"), { className: "solid", textContent: "Call the second time" });
+    again.onclick = () => start(state.visit_id, 2);
+    box.append(document.createElement("br"), again);
+  }
+  $("talk-window").append(box);
+  $("talk-window").scrollTop = $("talk-window").scrollHeight;
+}
+
+// The text is on screen already, so a failure here only costs the sound.
+async function speak(id, turn) {
+  try {
+    const sound = await (await send("GET", `/browser-calls/${id}/speech`)).blob();
+    if (call.call_id !== id || call.turn !== turn) return; // They have replied by now.
+    URL.revokeObjectURL(voice.src);
+    voice.src = URL.createObjectURL(sound);
+    await voice.play();
+  } catch (error) {
+    if (call.call_id === id && call.turn === turn) $("problem").textContent = `No sound: ${error.message}`;
+  }
+}
+
+function start(visit, attempt = 1) {
+  $("talk-window").replaceChildren();
+  return work("Calling", async () => {
+    update(await (await send("POST", "/browser-calls", { visit_id: Number(visit), attempt })).json());
+    if (!call.outcome) await microphone.open();
+  });
+}
+
+function reply(text, shown = text) {
+  if (!call || call.outcome || busy) return;
+  voice.pause();
+  show(shown, "you");
+  return work("One moment", () => answer(text));
+}
+
+async function answer(text) {
+  update(await (await send("POST", `/browser-calls/${call.call_id}/reply`, { turn: call.turn, text })).json());
+}
+
+$("call").onclick = () => start($("visit").value);
+$("hang-up").onclick = () => reply(null, "(hung up)");
+$("typed").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("text").value.trim();
+  $("text").value = "";
+  if (text) reply(text);
+};
+
+hold($("talk"), async () => {
+  voice.pause();
+  $("problem").textContent = "";
+  try {
+    await microphone.open();
+  } catch (error) {
+    $("problem").textContent = error.message;
+    return false;
+  }
+  microphone.start((recording) => {
+    $("talk").classList.remove("on");
+    $("talk").textContent = "Hold to talk";
+    if (!recording) return void ($("problem").textContent = "Keep holding the button while you speak.");
+    work("Listening to your reply", async () => {
+      const { text } = await (await send("POST", "/transcribe", recording)).json();
+      if (!text) throw new Error("No words were heard. Hold the button and say it again.");
+      show(text, "you");
+      await answer(text);
+    });
+  });
+  $("talk").classList.add("on");
+  $("talk").textContent = "Speak, then let go";
+}, () => microphone.stop());
+
+// Closing the page is hanging up.
+addEventListener("pagehide", () => {
+  if (!call || call.outcome) return;
+  fetch(`/browser-calls/${call.call_id}/reply`, {
+    method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ turn: call.turn, text: null }),
+  });
+});
+
+async function listVisits() {
+  const visits = await (await send("GET", "/visits")).json(), chosen = $("visit").value;
+  $("visit").replaceChildren(...visits.map((v) => new Option(`${v.name}, ${v.appliance}, ${v.slot} (${v.status})`, v.id)));
+  if (visits.some((v) => String(v.id) === chosen)) $("visit").value = chosen;
+  return visits;
+}
+
+try {
+  const visits = await listVisits();
+  refresh();
+  if (!visits.length) throw new Error("There are no visits. Load the mock data first: see the README.");
+} catch (error) {
+  $("problem").textContent = error.message;
+}
+</script>
+</body>
+</html>

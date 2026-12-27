@@ -250,10 +250,7 @@ def run_schedule(graph, get_review: Callable[[list[dict]], dict[str, str]], *, r
     day = postgres.tomorrow().isoformat()
     run_id = run_id or f"schedule-{day}-{uuid.uuid4().hex[:8]}"
     config = {"configurable": {"thread_id": run_id}}
-    saved = graph.get_state(config)
-    if saved.values and not saved.next:
-        return saved.values
-    start = None if saved.values else {"run_id": run_id, "day": day}
+    start = None if graph.get_state(config).values else {"run_id": run_id, "day": day}
     with langsmith.trace("schedule", inputs={"day": day}, metadata={"thread_id": run_id}) as trace:
         state = graph.invoke(start, config)
         while "__interrupt__" in state:

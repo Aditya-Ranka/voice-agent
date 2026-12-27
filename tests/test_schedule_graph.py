@@ -3,7 +3,7 @@
 from collections import defaultdict
 
 import pytest
-from conftest import Collection
+from conftest import Collection, Crash, CrashingSaver
 from langgraph.checkpoint.memory import InMemorySaver
 
 from voice_agent.db import postgres
@@ -239,3 +239,32 @@ def test_the_judge_sees_what_was_said_but_not_the_keys_pressed(office):
 
     office.plan(judge=judge)
     assert seen["V1"]["customer_said"] == ["Water leak"]
+
+
+def test_a_schedule_survives_a_crash_at_every_single_save(office):
+    office.cancel(1)
+    office.set(2, "unconfirmed")
+    expected = None
+    for saves in range(100):
+        office.pg.execute("SAVEPOINT before")
+        office.saver = CrashingSaver()
+        graph = office.graph()
+
+        def plan():
+            return run_schedule(graph, lambda cases: {"V2": "send"}, run_id="r1")
+
+        office.saver.left = saves
+        try:
+            plan()
+            crashed = False
+        except Crash:
+            crashed = True
+        office.saver.left = None
+        plan()
+        rows = {name: (r["slot"], r["technician_id"], r["status"]) for name, r in office.rows().items()}
+        expected = expected or rows
+        assert rows == expected and rows["Rahul Mehta"][2] == "confirmed", f"after a crash at save {saves}"
+        office.pg.execute("ROLLBACK TO before")
+        if not crashed:
+            break
+    assert saves > 5 and not crashed

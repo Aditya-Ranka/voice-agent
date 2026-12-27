@@ -1,6 +1,6 @@
 # Decisions
 
-Each choice, why it was made and what else was considered. Decisions 1, 8 and 9 include later steps that are **not built yet**: voice, real phone calls, FastAPI and the call queue.
+Each choice, why it was made and what else was considered. One later step in decision 1 is **not built yet**: real phone calls.
 
 | # | Decision | Choice | Why |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Each choice, why it was made and what else was considered. Decisions 1, 8 and 9 
 | 5 | Scheduling | The judge model rates cases, OR-Tools assigns, PostgreSQL enforces | Hard rules hold and results are repeatable |
 | 6 | Standout features | **Left for later**, until the core works | Candidates: AI test customers, live control room, Hinglish voice, appliance photo |
 | 7 | Graph shape | **Two graphs**: call graph and scheduling graph | Matches how a real service runs: calls during the day, scheduling once |
-| 8 | Speech tools (after the minimum) | **Listening:** Hinglish-tuned Whisper, run locally. **Speaking:** Sarvam Bulbul | Listening is a statistical tie, so open source costs no accuracy; Sarvam leads the open voices on limited evidence |
+| 8 | Speech tools (after the minimum) | **Sarvam for both.** First plan: Hinglish-tuned Whisper for listening, run locally | Their published accuracy is a statistical tie, and Sarvam needs no 6.2 GB download or fast computer. The price is that customer audio leaves the machine. Sarvam leads the open voices on limited evidence |
 | 9 | Scaling | **Option A:** saved state and retries in the minimum; then FastAPI and a PGMQ call queue in the existing PostgreSQL | More workers means more simultaneous calls, with no new servers or accounts |
 | 10 | Visits nobody confirmed | Keep the slot, marked **do not send** | No wasted trip, and no customer cancelled without agreeing; the cost is a slot that may go unused |
 
@@ -70,3 +70,33 @@ Each choice, why it was made and what else was considered. Decisions 1, 8 and 9 
 | The failed trace comes from an invalid key | A real failure that anyone can repeat, with no special code |
 | The 10 training samples were labelled by hand, not by our model, and share no sentence with the test cases | Copying the model's answers would teach it its own mistakes, and training on test sentences would inflate the results |
 | The judge sees only spoken replies, not key presses | In the first full run it read the keys "7" and "1" as times, and sent a good visit for review |
+
+## Added while scaling (Phase 7)
+
+| Choice | Why |
+|---|---|
+| PGMQ inside PostgreSQL, not Redis or Kafka | No extra server, and removing a job and adding its follow-up happen in one transaction |
+| A job is hidden while a worker has it, not deleted | If the worker dies, the job comes back by itself |
+| A lock per call as well as the hidden job | A worker that froze and woke up could otherwise share a call with the worker that replaced it |
+| 3 tries with longer waits, then parked | Short problems fix themselves, and one broken call cannot block the rest |
+| When both models fail, the call is parked at once | The call graph has already told a person, and trying again would ring the customer again |
+| Retrying a parked call starts a new call | The person starts fresh, and the failed call stays on record |
+| "Is this call finished?" is left to LangGraph | Our own check was wrong just after a crash between two steps: it took an unfinished call for a finished one. Killing a real worker showed it, and a test now crashes at every single save |
+| The API listens only on this computer | It has no login |
+| The parallel check uses a fake model | Groq's 10 requests a minute would hide the effect of more workers |
+
+## Added while building the voice call (Phase 8)
+
+| Choice | Why |
+|---|---|
+| The same call graph for text and voice | Speech becomes text before it and speech again after it, so every tested rule also holds by voice |
+| Press-to-talk | The program never has to guess when the customer has finished. Interrupting the agent needs live audio (option B) |
+| Each reply is its own request, and the call continues from its saved state | The server holds no live calls, so a restart loses nothing. Opening the connections costs about 0.6 s a turn |
+| Every reply says which turn it answers | A repeated request could otherwise answer the next question, for example confirm twice |
+| "One" or "एक" counts as pressing 1, but only at the menu | Speech recognition may write the number as a word. Later in the call it more likely means a time |
+| Hindi words in Hindi script, English words in English ("codemix") | It is how customers speak, and the danger check covers both |
+| The agent's repeated lines are kept in memory | Each spoken line costs credits |
+| The speech test measures understanding as well as word errors | "Fridge" in the wrong script is a word error, but the call still works |
+| Plain web calls to Sarvam, no SDK | Two requests, all in one file, so another provider means changing one file |
+
+**Checked on real speech:** 10 of my own recordings, all understood ([results](../results/speech_test.md)). With only 10 clips, the true rate could still be as low as about 70% (95% interval), and they were read aloud, not spoken on a phone line. The open Whisper model was not tested, so this shows that Sarvam is good enough here, not that it is better.

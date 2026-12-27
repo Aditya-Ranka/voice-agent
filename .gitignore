@@ -13,5 +13,8 @@ __pycache__/
 Interview.html
 .DS_Store
 
+# My own voice, for the speech test
+recordings/
+
 # Working notes, kept on my machine
 project-planning/

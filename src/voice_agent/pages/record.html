@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record the speech test</title>
+<link rel="stylesheet" href="/pages/style.css">
+</head>
+<body>
+<main class="sheet">
+  <h1>Record the speech test</h1>
+  <p>Hold a button, read the sentence as you would on the phone, then let go. Record again to replace a take.
+    The recordings are saved in this project's folder. Running the test sends them to Sarvam.</p>
+  <p class="problem" id="problem" role="alert"></p>
+  <ol id="clips"></ol>
+  <p id="progress"></p>
+</main>
+<script type="module">
+import { send, Microphone, hold } from "/pages/voice.js";
+
+const microphone = new Microphone(), problem = document.getElementById("problem");
+const list = document.getElementById("clips");
+const make = (tag, more) => Object.assign(document.createElement(tag), more);
+
+function progress() {
+  const done = list.querySelectorAll(".done").length, all = list.children.length;
+  document.getElementById("progress").textContent = done === all
+    ? "All recorded. Now run: uv run python -m voice_agent.cli clips" : `${done} of ${all} recorded.`;
+}
+
+try {
+  for (const clip of await (await send("GET", "/clips")).json()) {
+    const row = make("li", { className: clip.recorded ? "done" : "" });
+    const text = make("div"), button = make("button", { className: "talk" }), sound = make("audio", { controls: true, hidden: true });
+    const label = () => { button.textContent = row.classList.contains("done") ? "Hold to record again" : "Hold to record"; };
+    text.append(make("p", { textContent: clip.say }), make("small", { textContent: clip.hint }));
+    row.append(text, button, sound);
+    list.append(row);
+    label();
+    hold(button, async () => {
+      problem.textContent = "";
+      try {
+        await microphone.open();
+      } catch (error) {
+        problem.textContent = error.message;
+        return false;
+      }
+      microphone.start(async (recording) => {
+        button.classList.remove("on");
+        label();
+        if (!recording) return void (problem.textContent = "Keep holding the button while you speak.");
+        try {
+          await send("PUT", `/clips/${clip.id}`, recording);
+          row.classList.add("done");
+          sound.src = URL.createObjectURL(recording);
+          sound.hidden = false;
+        } catch (error) {
+          problem.textContent = `Not saved: ${error.message}`;
+        }
+        label();
+        progress();
+      });
+      button.classList.add("on");
+      button.textContent = "Speak, then let go";
+    }, () => microphone.stop());
+  }
+  progress();
+} catch (error) {
+  problem.textContent = error.message;
+}
+</script>
+</body>
+</html>

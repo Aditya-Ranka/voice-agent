@@ -1,6 +1,6 @@
 # Integration design: plugging into an existing booking platform
 
-This is a design, not built code. **The booking platform stays the owner of bookings.** We keep a working copy, make the calls, and send back results.
+This is a design. The call queue and workers exist (see the README); the webhooks, the outbox and the links to a platform do not. **The booking platform stays the owner of bookings.** We keep a working copy, make the calls, and send back results.
 
 ```mermaid
 flowchart LR
@@ -37,7 +37,7 @@ The existing tables stay. We add:
 |---|---|
 | `external_id`, `version` on customers, technicians and visits | Match the platform's records, and notice when our copy is old |
 | `webhook_events` (event ID is the key) | The same event arriving twice is handled once |
-| `call_jobs` | Calls to make: attempts so far, next try, state |
+| `calls`, `calls_parked` (PGMQ queues, already built) | Calls to make, and calls that kept failing |
 | `outbox` | Updates to send. Written in the same transaction as the change, so none is lost |
 | `handoffs` | Who took a case, what they decided and when |
 

@@ -19,6 +19,10 @@ BACKUP_FOR = {"call": "judge", "judge": "call"}
 # Turns FAQ entries and questions into vectors. After changing it, run "cli faq" again.
 EMBED_MODEL = os.getenv("EMBED_MODEL", "ollama:qwen3-embedding:0.6b")
 
+# The agent's voice, by Sarvam. Other voices: https://docs.sarvam.ai (Bulbul, voices)
+VOICE_MODEL = os.getenv("VOICE_MODEL", "bulbul:v4-flash")
+VOICE = os.getenv("VOICE", "simran_en_customer")
+
 
 def require(name: str) -> str:
     """Return a setting, or stop with a clear message if it is missing."""
