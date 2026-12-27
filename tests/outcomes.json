@@ -1,0 +1,676 @@
+{
+ "one detail at a time": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": "temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "landmark first": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": "temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "never gives a landmark": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "everything before being asked": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": "Shiv temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "hangs up after confirming": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "hangs up after rescheduling": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "moves to an open slot": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "details while the time is open": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": "Shiv temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "full slot, keeps the old time": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": "4-6",
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "full slot, twice": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": "2-4",
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "another day, then a time": {
+  "outcome": "another_day",
+  "visit": {
+   "status": "another_day",
+   "problem": "leaking",
+   "landmark": "Shiv temple",
+   "wanted_slot": "2-4",
+   "wanted_day": "Sunday",
+   "do_not_call": false
+  },
+  "booking": null,
+  "to_person": [
+   [
+    "another_day",
+    false
+   ]
+  ]
+ },
+ "out, but names a day": {
+  "outcome": "another_day",
+  "visit": {
+   "status": "another_day",
+   "problem": "leaking",
+   "landmark": "Shiv temple",
+   "wanted_slot": null,
+   "wanted_day": "Sunday",
+   "do_not_call": false
+  },
+  "booking": null,
+  "to_person": [
+   [
+    "another_day",
+    false
+   ]
+  ]
+ },
+ "out, then only says yes": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "out, hangs up": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "changes their mind to cancel": {
+  "outcome": "cancelled",
+  "visit": {
+   "status": "cancelled",
+   "problem": "leaking",
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": null,
+  "to_person": []
+ },
+ "changes their mind about the time": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": "Shiv temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "asks at the menu": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": "Shiv temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": [
+   [
+    "question_passed_on",
+    false
+   ],
+   [
+    "question_passed_on",
+    false
+   ]
+  ]
+ },
+ "asks with the last detail": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": "Shiv temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": [
+   [
+    "question_passed_on",
+    false
+   ]
+  ]
+ },
+ "asks while cancelling": {
+  "outcome": "cancelled",
+  "visit": {
+   "status": "cancelled",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": null,
+  "to_person": [
+   [
+    "question_passed_on",
+    false
+   ]
+  ]
+ },
+ "unclear at the menu, twice": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "vague time, twice": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "danger late in the call": {
+  "outcome": "urgent",
+  "visit": {
+   "status": "open",
+   "problem": "leaking",
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "urgent",
+    true
+   ]
+  ]
+ },
+ "do not call, with a question": {
+  "outcome": "do_not_call",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": true
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "do_not_call",
+    true
+   ]
+  ]
+ },
+ "case 1": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "water leak",
+   "landmark": "Shiv temple",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "case 1b": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "2-4",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "case 2": {
+  "outcome": "no_answer",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "11-1",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "no_answer",
+    true
+   ]
+  ]
+ },
+ "case 3": {
+  "outcome": "cancelled",
+  "visit": {
+   "status": "cancelled",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": null,
+  "to_person": []
+ },
+ "case 4": {
+  "outcome": "needs_human",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "4-6",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "needs_human",
+    true
+   ]
+  ]
+ },
+ "case 5": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "not cooling",
+   "landmark": "City Mall",
+   "wanted_slot": "11-1",
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "9-11",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "case 6": {
+  "outcome": "urgent",
+  "visit": {
+   "status": "open",
+   "problem": "burning smell",
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "11-1",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "urgent",
+    true
+   ]
+  ]
+ },
+ "case 7": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "not cooling",
+   "landmark": "post office",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "2-4",
+   "status": "confirmed"
+  },
+  "to_person": [
+   [
+    "question_passed_on",
+    false
+   ]
+  ]
+ },
+ "case 8": {
+  "outcome": "do_not_call",
+  "visit": {
+   "status": "open",
+   "problem": null,
+   "landmark": null,
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": true
+  },
+  "booking": {
+   "slot": "11-1",
+   "status": "unconfirmed"
+  },
+  "to_person": [
+   [
+    "do_not_call",
+    true
+   ]
+  ]
+ },
+ "case extra": {
+  "outcome": "confirmed",
+  "visit": {
+   "status": "open",
+   "problem": "does not spin",
+   "landmark": "SBI",
+   "wanted_slot": null,
+   "wanted_day": null,
+   "do_not_call": false
+  },
+  "booking": {
+   "slot": "2-4",
+   "status": "confirmed"
+  },
+  "to_person": []
+ },
+ "schedule": [
+  [
+   "Imran Khan",
+   "11-1",
+   "Kavita Singh",
+   "DO NOT SEND"
+  ],
+  [
+   "Imran Khan",
+   "2-4",
+   "Arjun Nair",
+   "DO NOT SEND"
+  ],
+  [
+   "Imran Khan",
+   "4-6",
+   "Neha Joshi",
+   "CONFIRM FIRST"
+  ],
+  [
+   "Ramesh Yadav",
+   "9-11",
+   "Anita Sharma",
+   "SEND"
+  ],
+  [
+   "Ramesh Yadav",
+   "11-1",
+   "Rahul Mehta",
+   "DO NOT SEND"
+  ],
+  [
+   "Ramesh Yadav",
+   "2-4",
+   "Deepak Gupta",
+   "SEND"
+  ],
+  [
+   "Ramesh Yadav",
+   "4-6",
+   "Joseph Dsouza",
+   "DO NOT SEND"
+  ],
+  [
+   "Sunita Devi",
+   "9-11",
+   "Farhan Ali",
+   "SEND"
+  ],
+  [
+   "Sunita Devi",
+   "11-1",
+   "Meena Iyer",
+   "DO NOT SEND"
+  ],
+  [
+   "Sunita Devi",
+   "2-4",
+   "Suresh Patel",
+   "SEND"
+  ]
+ ]
+}

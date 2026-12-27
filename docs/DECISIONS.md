@@ -116,3 +116,35 @@ Each choice, why it was made and what else was considered. One later step in dec
 | The prompt now says that true/false fields are never null | "Use null for anything they did not say" made the 120b model put null in one, so Groq rejected every try and a clear "I want to confirm the visit" failed. A real voice call showed it |
 
 **Checked:** the 8 cases ([results](../results/test_cases.md)) and two spoken calls, one in Hindi and one that went from English to Hindi and back. The agent's audio was turned back into text, and its names, times and prices were right. These runs used the 120b model for the calls too, because the 20b model had no requests left that day.
+
+## Added so that the agent adapts to the customer
+
+| Choice | Made by | Why |
+|---|---|---|
+| Written versions of each line, picked by code | Me | A model that rewrites lines could invent a promise, and would need a second request |
+| The flags belong to the call, not the customer | Me | Someone busy today may have time tomorrow |
+| Confused wins over busy | Me | A short line does not help someone who did not understand |
+| A flag stays until the customer shows otherwise | Me | The agent should not forget after one line |
+| Frustrated changes only the tone | Me | The visit can still be confirmed, and nobody needs to be alerted |
+| Confused means one simple question at a time | Me | Long explanations confuse more |
+| Only confusion earns an extra chance, once per call | Me | Busy or annoyed customers understood the question |
+| `yes`, `no`, `not_said` instead of true/false/null | Claude | Groq rejects a whole reply for one stray null. It also separates "no longer busy" from "did not mention it" |
+| No keyword list for the mood | Claude | It would trip over "I'm not busy" |
+| The 1/2/3 menu stays one question | Claude | A bare "no" could mean cancel or reschedule, and a wrong guess cancels a visit |
+| An undecided time earns no extra chance | Claude | "After lunch, maybe" is not confusion. Case 4 must still reach a person |
+| Fault and landmark are counted separately | Claude | Asked one at a time, they would have used up a shared limit |
+| What the agent noticed and the FAQ answer are separate fields | Me | Neither can overwrite the other |
+
+**A bug found on the way:** a question asked in the reply that completed the call was looked up and logged, but the answer was never spoken. It is now said before the goodbye.
+
+**The flags come first in the JSON.** The model fills the fields in order. With the flags last, "Landmark? What do you mean by that?" was noted as confused but also sent to the FAQ. With them first it was not.
+
+**Checked with the real models** (temporary data, no switching to the backup model):
+
+- The 8 cases on 20b, the default: all as expected.
+- The [30 detection sentences](../results/profile_test.md) on 120b, once: 89 of 90 labels right, and no detail taken from the agent's own examples. The miss: "I'm at work and you call again" was heard as frustrated but not as busy.
+- One voice call each for busy, confused (in Hindi) and frustrated, on 20b with Sarvam both ways: all confirmed for the right time. A Sarvam voice played the customer, so this does not show how well a real person is heard.
+
+**Known weakness:** 3 of the 30 were noted as confused but also taken as a question for the FAQ, such as "Sorry, what is this call about?". The visit is not affected, but the office gets a question nobody needs to answer. Someone who keeps asking this way is not counted as unclear, so that call reaches a person only at the 12-turn limit.
+
+**My decision:** if a reply shows a mood and the FAQ has nothing on it, the agent skips that sentence and goes on. The office still gets the question. The cost is that a real question asked in such a reply is passed on without telling the customer. If the FAQ has even part of an answer, or the search itself fails, the customer is told as before.

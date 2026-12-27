@@ -18,6 +18,7 @@ p { margin: 0; }
 .booth { max-width: 1060px; margin: auto; padding: 2.2rem 1.5rem; display: grid; gap: 1.6rem 2.4rem;
   grid-template-columns: 1fr 330px; }
 .booth header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; justify-content: space-between; }
+.profile { font-weight: 600; min-height: 1.5em; margin-top: .3rem; }
 .dial { display: flex; gap: .6rem; }
 .dial select { background: var(--enamel); border: 2px solid var(--ink); border-radius: 6px; padding: .5rem; width: 100%; max-width: max-content; min-width: 0; }
 .dial button { flex: none; }

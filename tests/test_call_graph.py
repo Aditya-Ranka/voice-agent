@@ -17,6 +17,7 @@ EMPTY = {
     "intent": "other", "appliance": None, "problem": None, "landmark": None, "preferred_date": None,
     "preferred_slot": None, "part_of_day": None, "slot_is_vague": False, "is_urgent": False,
     "question": None, "do_not_call": False, "language": "english",
+    "busy": "not_said", "confused": "not_said", "frustrated": "not_said",
 }
 SILENCE = None
 DETAILS = {"problem": "leaking", "landmark": "Shiv temple"}
@@ -248,6 +249,15 @@ def test_a_broken_faq_search_does_not_end_the_call(world):
 def test_case_7_a_question_at_the_menu_is_not_a_wrong_choice(world):
     question = {"intent": "question", "question": "Who is this?"}
     assert world.call(1, question, question, "1", DETAILS)["outcome"] == "confirmed"
+
+
+@pytest.mark.parametrize("last, end", [
+    ({"intent": "question", "question": "How do I pay?", **DETAILS}, "Your visit is confirmed"),
+    ({"intent": "cancel", "question": "How do I pay?"}, "Your visit is cancelled"),
+])
+def test_a_question_in_the_last_reply_is_answered_before_the_goodbye(world, last, end):
+    world.answer = lambda question, language: Answer("Cash, UPI or card.", complete=True, entries=["How can I pay?"])
+    assert world.call(1, "1", last)["say"].startswith(f"Cash, UPI or card. {end}")
 
 
 def test_case_8_do_not_call_blocks_every_later_call(world):

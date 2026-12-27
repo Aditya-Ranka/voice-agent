@@ -6,8 +6,8 @@ import sys
 
 from psycopg.errors import DuplicateObject, DuplicateTable
 
-from voice_agent import cases, clips, rag
-from voice_agent.call_graph import CallFailed, CallGraph, call_customer, run_call
+from voice_agent import cases, clips, profiles, rag
+from voice_agent.call_graph import CallFailed, CallGraph, call_customer, call_profile, run_call
 from voice_agent.call_queue import CallQueue
 from voice_agent.db import mongo, postgres
 from voice_agent.graphs import open_graph
@@ -63,7 +63,8 @@ def call(visit_id: int, resume: str | None) -> int:
             return 1
     if state["say"]:
         print(f"\nAgent: {state['say']}")
-    print(f"\nOutcome: {state['outcome']}. {state['reason']}\nCall ID: {state['call_id']}")
+    print(f"\nOutcome: {state['outcome']}. {state['reason']}\nThis call: {profiles.describe(call_profile(state))}"
+          f"\nCall ID: {state['call_id']}")
     return 0
 
 
@@ -162,6 +163,7 @@ def main() -> int:
     worker_args.add_argument("--reply-seconds", type=float, default=0, help="how long each customer thinks")
     worker_args.add_argument("--until-empty", action="store_true", help="stop when no calls are left")
     commands.add_parser("clips", help="test the speech recognition on the clips recorded at /record")
+    commands.add_parser("profiles", help="test whether the model hears busy, confused and frustrated customers")
     commands.add_parser("schedule", help="show tomorrow's schedule by technician")
     args = parser.parse_args()
 
@@ -185,6 +187,8 @@ def main() -> int:
         return handoffs()
     if args.command == "clips":
         return clips.run()
+    if args.command == "profiles":
+        return profiles.run()
     return schedule()
 
 

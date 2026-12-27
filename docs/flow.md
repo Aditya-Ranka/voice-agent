@@ -27,6 +27,7 @@ flowchart TD
 ```
 
 - The checks after "Understand" run in that order, so danger always comes first.
+- "Understand" also notes whether the customer is busy, confused or frustrated. That changes the wording and the order of the questions, not the arrows above. The one exception: a confused customer gets one extra chance before an unclear reply ends the call.
 - "Wait for the reply" pauses the graph. Its state is in PostgreSQL, so a stopped call can continue later.
 - An unanswered call is tried once more. If both models fail, the call is saved, sent to a person and marked as failed in LangSmith.
 

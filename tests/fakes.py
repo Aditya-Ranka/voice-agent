@@ -7,6 +7,7 @@ EMPTY = {
     "intent": "other", "appliance": None, "problem": None, "landmark": None, "preferred_date": None,
     "preferred_slot": None, "part_of_day": None, "slot_is_vague": False, "is_urgent": False,
     "question": None, "do_not_call": False, "language": "english",
+    "busy": "not_said", "confused": "not_said", "frustrated": "not_said",
 }
 HEARD = {  # The start of each line, and what it means.
     "पानी लीक": {"language": "hindi", "problem": "water leak", "landmark": "Shiv temple"},

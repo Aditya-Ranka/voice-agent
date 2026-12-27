@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Slot = Literal["9-11", "11-1", "2-4", "4-6"]
+Said = Literal["yes", "no", "not_said"]  # Words, not true/false/null: Groq rejects a reply with a stray null.
+FLAGS = ("busy", "confused", "frustrated")  # How the customer is on this call.
 
 
 class CustomerReply(BaseModel):
@@ -13,6 +15,11 @@ class CustomerReply(BaseModel):
     # No defaults: strict JSON needs every field present, even when it is null.
     model_config = ConfigDict(extra="forbid")
 
+    # First, because the model fills the fields in order: once it has noted confusion, it no longer
+    # takes "What do you mean?" for a question to look up.
+    busy: Said = Field(description="They have no time to talk now")
+    confused: Said = Field(description="They do not understand the call or what the agent asks")
+    frustrated: Said = Field(description="They are annoyed with the service or its calls")
     intent: Literal["confirm", "cancel", "reschedule", "not_home", "question", "other"]
     appliance: str | None = Field(description="Appliance in English, e.g. washing machine")
     problem: str | None = Field(description="The fault, in short English")
@@ -26,7 +33,7 @@ class CustomerReply(BaseModel):
     )
     slot_is_vague: bool = Field(description="True only if they mentioned a time but no single slot is clear")
     is_urgent: bool = Field(description="True for danger: burning smell, smoke, sparks, shock, gas")
-    question: str | None = Field(description="A question the customer asked, in English")
+    question: str | None = Field(description="Information they want about the service, in English; null if they ask what the call or the agent means")
     do_not_call: bool = Field(description="True if they asked not to be called again")
     language: Literal["hindi", "english", "hinglish"]
 

@@ -75,6 +75,7 @@ You need [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com), and fre
 | `cases` | Run the 8 test cases on freshly loaded data and write the results |
 | `serve` | Start the web API and the browser voice call on this computer |
 | `clips` | Test the speech recognition on your own recordings |
+| `profiles` | Test whether the model hears busy, confused and frustrated customers (30 requests, about 10 minutes) |
 | `worker` | Take calls from the queue, with simulated customers |
 
 In MongoDB Atlas, the filter for cases sent to a person is `{ "sent_to_human": true }` on `decision_logs`.
@@ -83,7 +84,7 @@ To change a model, edit `CALL_MODEL` or `JUDGE_MODEL` in `.env`. Another provide
 
 ## Test cases
 
-All 8 gave the expected result in one full run with the real models and databases. The customers' lines were scripted. That run used the 120b model for the calls as well as the judging, not the default 20b. The [full results](results/test_cases.md) have every conversation.
+All 8 gave the expected result in one full run with the real models and databases: 20b for the calls, 120b for the judging. The customers' lines were scripted. The [full results](results/test_cases.md) have every conversation.
 
 | # | Customer | What the system does |
 |---|---|---|
@@ -107,6 +108,24 @@ uv run pytest
 The agent opens in the language on the customer's record, then follows the customer. A reply in Hindi or a mix changes it to Hindi. An English reply changes it to English only from 4 words, because Hindi speakers also say "OK" or "yes, confirm". Danger is the exception: it is answered in the language it was reported in, however short.
 
 Every line and every FAQ entry is written in both languages, not translated by a model, so a price or a promise cannot change on the way. A test compares the numbers in each pair. Questions are matched against the English entries only, and reasons for the office stay in English.
+
+## Adapting to the customer
+
+Every call has a profile: Hindi-speaking, busy, confused, frustrated, each on or off. The call model notes them in the same request that reads the reply, so this adds no waiting.
+
+| The customer is | The agent |
+|---|---|
+| busy | uses short lines |
+| confused | uses plain words and asks one question at a time: time, fault, landmark |
+| frustrated | apologises when it first notices and at the end, and nothing more |
+
+- For each reply the model says `yes`, `no` or `not_said` for each flag. `not_said` keeps the flag as it was, so a busy customer stays busy until they say otherwise. Confused wins over busy.
+- **The profile changes how the agent asks, never what happens to the visit.** A test replays the 8 cases, the schedule and 23 more calls under all 8 combinations in both languages, and compares them with the results from before this feature. A confused customer may give a detail the agent would otherwise have stopped asking for.
+- The one intended exception: a confused customer gets one extra chance per call before an unclear reply sends them to a person.
+- With the real 120b model, [89 of 90 mood labels](results/profile_test.md) were right on 30 sentences we wrote. That shows it works, not how accurate it is with real customers.
+- All lines are still written by hand. Safety advice, "do not call", handovers and FAQ answers are the same for everyone.
+- A mood often sounds like a question ("can you make this fast?"). If the FAQ has nothing on it, the agent does not say "I am passing your question to a colleague" and simply goes on. The office still gets the question.
+- The agent gives a confused customer examples, such as "a temple". The model never sees them, so it cannot mistake them for the customer's landmark.
 
 ## Talk to the agent
 

@@ -23,10 +23,10 @@ from langgraph.types import Command, interrupt
 from voice_agent import rag
 from voice_agent.danger import mentions_danger
 from voice_agent.db import mongo, postgres
-from voice_agent.messages import English, Hindi, lines
+from voice_agent.messages import English, Hindi, lines, without_examples
 from voice_agent.models import ModelsFailed, ask
 from voice_agent.prompts import reply_messages
-from voice_agent.schemas import CustomerReply
+from voice_agent.schemas import FLAGS, CustomerReply
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +36,8 @@ SPOKEN_KEYS = {
     "one": "1", "ek": "1", "एक": "1", "two": "2", "do": "2", "दो": "2", "three": "3", "teen": "3", "तीन": "3",
 }
 AFTERNOON = {"2-4", "4-6"}
+DETAILS = ("problem", "landmark")
+MAX_ASKS = 2  # For each detail.
 MAX_TURNS = 12
 # Hindi speakers also say "OK" or "yes, confirm", so a short English reply does not change the language.
 MIN_ENGLISH_WORDS = 4
@@ -61,6 +63,9 @@ class CallState(TypedDict, total=False):
     appliance: str
     slot: str  # The slot they hold now.
     language: str  # hindi or english: what the agent speaks now. Starts as the one on record.
+    # How the customer is on this call. It changes how the agent asks, never what happens to the visit.
+    profile: dict[str, bool]  # One entry for each of FLAGS.
+    extra_used: bool  # The one extra chance for a confused customer.
     # This turn
     turn: int
     say: str
@@ -68,7 +73,8 @@ class CallState(TypedDict, total=False):
     kind: str  # key, wrong_key, no_answer or speech
     heard: dict | None  # A CustomerReply, when they spoke.
     danger: bool
-    answer: str  # Reply to a side question, said before the next question.
+    acknowledgement: list[str]  # Flags that came on with this reply. Written only by `understand`.
+    answer: str  # Reply to a side question. Written only by `faq_lookup`.
     # Progress
     stage: str  # menu or details
     decision: str | None  # confirm or reschedule
@@ -76,7 +82,8 @@ class CallState(TypedDict, total=False):
     time_settled: bool
     menu_misses: int
     time_misses: int
-    detail_asks: int
+    asked: dict[str, int]  # How often each of problem and landmark was asked for.
+    detail_asks: int  # Only in calls saved before `asked` existed.
     # What they told us
     problem: str | None
     landmark: str | None
@@ -90,7 +97,7 @@ class CallState(TypedDict, total=False):
 
 
 def extract_reply(question: str, reply: str) -> CustomerReply:
-    return ask("call", CustomerReply, reply_messages(question, reply))
+    return ask("call", CustomerReply, reply_messages(without_examples(question), reply))
 
 
 class CallGraph:
@@ -111,7 +118,9 @@ class CallGraph:
             "customer": booking["name"], "appliance": booking["appliance"], "slot": booking["slot"],
             "language": booking["language"], "problem": booking["problem"],
             "landmark": booking["landmark"],
-            "stage": "menu", "turn": 0, "menu_misses": 0, "time_misses": 0, "detail_asks": 0, "say": "",
+            "stage": "menu", "turn": 0, "menu_misses": 0, "time_misses": 0, "say": "",
+            "asked": dict.fromkeys(DETAILS, 0), "profile": dict.fromkeys(FLAGS, False), "extra_used": False,
+            "acknowledgement": [], "answer": "",
         }
         if booking["do_not_call"]:
             update |= end("do_not_call", "Not called: the customer asked us not to call.")
@@ -125,13 +134,15 @@ class CallGraph:
 
         heard = heard_reply(state)
         choice = KEYS.get(state["reply"]) if state["kind"] == "key" else heard.intent if heard else None
+        if choice == "question" and not side_question(heard):
+            choice = "other"
         gave_time = bool(heard and (heard.preferred_slot or heard.preferred_date or heard.slot_is_vague))
         if choice in ("other", "question", "not_home") and gave_time:
             choice = "reschedule"  # "I'm out, come on Sunday"
         not_home = state.get("not_home", False) or bool(heard and heard.intent == "not_home")
 
         if choice == "cancel":
-            return {"say": say.CANCELLED} | end("cancelled", "The customer cancelled.")
+            return {"say": last_words(state, say.CANCELLED)} | end("cancelled", "The customer cancelled.")
         if choice == "reschedule" or (choice == "confirm" and not not_home):
             return {"decision": choice, "not_home": not_home, "time_settled": choice == "confirm"}
 
@@ -139,37 +150,53 @@ class CallGraph:
         menu = say.NOT_HOME_MENU if not_home else say.MENU
         update = {"stage": "menu", "decision": None, "time_settled": False, "not_home": not_home}
         if (not_home and not state.get("not_home")) or choice == "question":
-            return update | {"say": join(state["answer"], menu)}
+            return update | {"say": spoken(state, menu)}
+        if extra_chance(state, heard):
+            return update | {"extra_used": True, "say": spoken(state, menu)}
         misses = state["menu_misses"] + 1
         if misses >= 2:
-            return update | {"say": say.TO_HUMAN} | end(
+            return update | {"say": last_words(state, say.TO_HUMAN)} | end(
                 "needs_human", f"No clear choice after two tries. Last reply: {state['reply']}"
             )
-        return update | {"menu_misses": misses, "say": join(state["answer"], say.NOT_UNDERSTOOD, menu)}
+        sorry = say.NOT_UNDERSTOOD
+        if flags(state)["frustrated"]:  # The first time, the acknowledgement has just apologised.
+            sorry = "" if "frustrated" in state.get("acknowledgement", []) else say.STILL_NOT_UNDERSTOOD
+        return update | {"menu_misses": misses, "say": spoken(state, sorry, menu)}
 
     def detail_agent(self, state: CallState) -> dict:
-        """Settle the time, then collect the problem and landmark, asking for each at most twice."""
+        """Settle the time, then collect the problem and landmark, asking for each at most twice.
+
+        A confused customer is asked one thing at a time: the time, then the problem, then the landmark.
+        """
         say, heard = lines_for(state), heard_reply(state)
         update = {"stage": "details"} | self.settle_time(state, heard)
         time_question = update.pop("time_question", "")
         now = {**state, **update}
         if now["time_misses"] >= 2:
-            return update | {"say": say.TO_HUMAN} | end(
+            return update | {"say": last_words(state, say.TO_HUMAN)} | end(
                 "needs_human", f"No clear time after two tries. Last reply: {state['reply']}"
             )
 
-        missing = [field for field in ("problem", "landmark") if not now.get(field)]
-        if now["time_settled"] and (not missing or now["detail_asks"] >= 2):
-            return update | self.agreed(now, missing)
+        missing = [field for field in DETAILS if not now.get(field)]
+        asked = state.get("asked") or dict.fromkeys(DETAILS, state.get("detail_asks", 0))
+        if now["time_settled"]:
+            questions_left = [field for field in missing if asked[field] < MAX_ASKS]
+            if not questions_left:
+                return update | self.agreed(now, missing)
+            missing = questions_left
+        if flags(state)["confused"]:
+            missing = missing[:1] if now["time_settled"] else []
 
         first = state["stage"] == "menu"
         opening = say.confirm_time(now["slot"]) if first and now["decision"] == "confirm" else ""
-        questions = join(state["answer"], time_question, opening)
+        questions = join(time_question, opening)
         if missing:
             questions = join(questions, say.ask_details(missing))
-            only_a_question = heard is not None and heard.intent == "question"
-            update["detail_asks"] = now["detail_asks"] + (0 if only_a_question else 1)
-        return update | {"say": questions}
+            if asked[missing[0]] and extra_chance(now, heard) and not side_question(heard):  # They did not follow this very question.
+                update["extra_used"] = True
+            elif not side_question(heard):
+                update["asked"] = asked | {field: asked[field] + 1 for field in missing}
+        return update | {"say": spoken(state, questions)}
 
     def settle_time(self, state: CallState, heard: CustomerReply | None) -> dict:
         """Work out when they want the visit. Adds `time_question` if that is still open."""
@@ -180,6 +207,9 @@ class CallGraph:
         day = heard.preferred_date if heard else None
 
         def ask_again(prefix: str = "", part: str | None = None, miss: bool = True, **more) -> dict:
+            # Undecided is not confused: after an unclear time, a second one still goes to a person.
+            if miss and not (slot or heard and heard.slot_is_vague or state["time_misses"]) and extra_chance(state, heard):
+                miss, more = False, more | {"extra_used": True}
             free = postgres.open_slots(self.pg, state["visit_id"])
             if part:
                 free = [s for s in free if (s in AFTERNOON) == (part == "after_lunch")]
@@ -206,7 +236,7 @@ class CallGraph:
         if heard and heard.intent == "confirm" and keep:
             return {"time_settled": True}  # "Fine, keep the old time."
         just_arrived = state["stage"] == "menu"
-        return ask_again(miss=not (just_arrived or (heard and heard.intent == "question")))
+        return ask_again(miss=not (just_arrived or side_question(heard)))
 
     def agreed(self, state: dict, missing: list[str]) -> dict:
         """The call ends with a time that the customer accepted."""
@@ -215,10 +245,10 @@ class CallGraph:
         if state.get("wanted_day"):
             slot = state.get("wanted_slot")
             time = f", {English.SPOKEN[slot]}" if slot else ""  # Reasons are for the office, in English.
-            return {"say": say.another_day(state["wanted_day"], slot)} | end(
+            return {"say": last_words(state, say.another_day(state["wanted_day"], slot))} | end(
                 "another_day", f"The customer asked for another day: {state['wanted_day']}{time}.{note}"
             )
-        return {"say": say.confirmed(state["slot"])} | end(
+        return {"say": last_words(state, say.confirmed(state["slot"]))} | end(
             "confirmed", f"The customer agreed to {state['slot']}.{note}"
         )
 
@@ -242,7 +272,7 @@ class CallGraph:
         reply, turn = state["reply"], state["turn"]
         kind = reply_kind(state)
         postgres.save_response(self.pg, state["call_id"], turn, state["visit_id"], kind, reply)
-        update: dict = {"kind": kind, "heard": None, "danger": False, "answer": ""}
+        update: dict = {"kind": kind, "heard": None, "danger": False, "acknowledgement": [], "answer": ""}
 
         if kind == "no_answer":
             return update | {"say": ""} | self.hung_up(state)
@@ -259,13 +289,16 @@ class CallGraph:
             update |= {
                 "heard": heard.model_dump(),
                 "language": next_language(state, reply, heard),
+                "profile": next_profile(flags(state), heard),
                 "danger": update["danger"] or heard.is_urgent,
                 "do_not_call": heard.do_not_call,
                 "problem": heard.problem or state.get("problem"),
                 "landmark": heard.landmark or state.get("landmark"),
             }
+            update["acknowledgement"] = newly_noticed(flags(state), update["profile"])
         if turn >= MAX_TURNS:
-            update |= {"say": lines_for(state | update).TO_HUMAN} | end("needs_human", f"No result after {MAX_TURNS} turns.")
+            now = state | update
+            update |= {"say": last_words(now, lines_for(now).TO_HUMAN)} | end("needs_human", f"No result after {MAX_TURNS} turns.")
         return update
 
     def hung_up(self, state: CallState) -> dict:
@@ -273,7 +306,7 @@ class CallGraph:
             tries = "twice" if state["attempt"] > 1 else "once"
             return end("no_answer", f"No answer, tried {tries}.")
         if state.get("time_settled"):
-            missing = [field for field in ("problem", "landmark") if not state.get(field)]
+            missing = [field for field in DETAILS if not state.get(field)]
             return self.agreed(state, missing) | {"say": ""}
         return end("needs_human", "The call ended before anything was agreed.")
 
@@ -289,25 +322,30 @@ class CallGraph:
 
     def faq_lookup(self, state: CallState) -> dict:
         """Answer from the FAQ and price list. Whatever they do not cover goes to a person."""
-        say, question = lines_for(state), state["heard"]["question"]
+        say, heard = lines_for(state), heard_reply(state)
+        question, failed = heard.question, False
         try:
             found = self.answer(question, state.get("language", "english"))
             why = "Not covered by the FAQ or price list" if not found.text else "Only partly covered"
         except Exception as error:  # A broken search must not end the call.
             log.warning("FAQ lookup failed: %s", error)
+            failed = True
             found, why = rag.Answer(None, complete=False), f"FAQ lookup failed ({type(error).__name__})"
         if found.text and found.complete:
-            decision, reason, spoken = "question_answered", f"Answered from: {', '.join(found.entries)}", found.text
+            decision, reason, answer = "question_answered", f"Answered from: {', '.join(found.entries)}", found.text
         else:
             decision, reason = "question_passed_on", f"{why}: {question}"
-            spoken = join(found.text, say.REST_NOT_KNOWN) if found.text else say.NO_ANSWER_KNOWN
+            passed_on = join(found.text, say.REST_NOT_KNOWN) if found.text else say.NO_ANSWER_KNOWN
+            # "Can you make this fast?" is a mood, not a question. The office still gets it, in case it was one.
+            only_a_mood = not found.text and not failed and any(getattr(heard, flag) == "yes" for flag in FLAGS)
+            answer = "" if only_a_mood else passed_on
         mongo.log_decision(
             self.mongo, state["call_id"], f"question-{state['turn']}", visit_id=state["visit_id"],
             decision=decision, reason=reason,
             sent_to_human=decision == "question_passed_on",
             blocking=False,  # The visit can go ahead without the answer.
         )
-        return {"answer": spoken}
+        return {"answer": answer}
 
     def save_call(self, state: CallState) -> dict:
         outcome, reason = state["outcome"], state["reason"]
@@ -321,7 +359,7 @@ class CallGraph:
         self.log_outcome(state["call_id"], state["visit_id"], outcome, reason, state["attempt"])
         last_words = [{"agent": state["say"], "customer": None}] if state["say"] else []
         turns = state.get("transcript", []) + last_words
-        mongo.save_transcript(self.mongo, state["call_id"], state["visit_id"], outcome, turns)
+        mongo.save_transcript(self.mongo, state["call_id"], state["visit_id"], outcome, turns, call_profile(state))
         return {}
 
     def fail_run(self, state: CallState) -> dict:
@@ -414,13 +452,62 @@ def join(*parts: str) -> str:
     return " ".join(part for part in parts if part)
 
 
+def spoken(state: CallState, *parts: str) -> str:
+    """The agent's next line: what it just noticed, the answer to a side question, then the next question."""
+    noticed = lines_for(state).NOTICED
+    return join(*(noticed[flag] for flag in state.get("acknowledgement", [])), state["answer"], *parts)
+
+
+def last_words(state: CallState, line: str) -> str:
+    """The end of the call. Only an apology still makes sense here, not "I will be quick"."""
+    say, sorry = lines_for(state), ""
+    if flags(state)["frustrated"]:
+        sorry = say.NOTICED["frustrated"] if "frustrated" in state.get("acknowledgement", []) else say.SORRY_AGAIN
+    return join(sorry, state["answer"], line)
+
+
+def side_question(heard: CustomerReply | None) -> bool:
+    """They only asked something. "What do you mean?" is confusion, and is counted as an unclear reply."""
+    return heard is not None and heard.intent == "question" and bool(heard.question or heard.confused != "yes")
+
+
+def extra_chance(state: CallState, heard: CustomerReply | None) -> bool:
+    """Whether an unclear reply is left out of the count: once per call, only for confusion."""
+    return heard is not None and heard.confused == "yes" and not state.get("extra_used")
+
+
+def flags(state: CallState) -> dict[str, bool]:
+    """All off in calls saved before this existed."""
+    return state.get("profile") or dict.fromkeys(FLAGS, False)
+
+
+def next_profile(profile: dict[str, bool], heard: CustomerReply) -> dict[str, bool]:
+    """yes turns a flag on, no turns it off, not_said leaves it. Key presses and silence never get here."""
+    said = {"yes": True, "no": False}
+    return {flag: said.get(getattr(heard, flag), profile[flag]) for flag in FLAGS}
+
+
+def newly_noticed(before: dict[str, bool], now: dict[str, bool]) -> list[str]:
+    """The flags to acknowledge. Confused wins over busy, so "I will be quick" is not said to both."""
+    order = ("frustrated", "confused") if now["confused"] else ("frustrated", "busy")
+    return [flag for flag in order if now[flag] and not before[flag]]
+
+
+def call_profile(state: CallState) -> dict[str, bool]:
+    """The whole profile of the call, with the language, for people to see."""
+    return {"hindi": state.get("language") == "hindi", **flags(state)}
+
+
 def heard_reply(state: CallState) -> CustomerReply | None:
-    return CustomerReply(**state["heard"]) if state.get("heard") else None
+    # The defaults are for calls saved before the flags existed.
+    return CustomerReply(**dict.fromkeys(FLAGS, "not_said") | state["heard"]) if state.get("heard") else None
 
 
 def lines_for(state: CallState) -> type[English] | type[Hindi]:
-    """The agent's lines in the language of the call."""
-    return lines(state.get("language", "english"))
+    """The agent's lines in the language of the call, simple if they are confused, short if they are busy."""
+    profile = flags(state)
+    version = "simple" if profile["confused"] else "short" if profile["busy"] else "normal"
+    return lines(state.get("language", "english"), version)
 
 
 def next_language(state: CallState, reply: str, heard: CustomerReply | None = None) -> str:

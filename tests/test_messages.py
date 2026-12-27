@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from voice_agent.messages import English, Hindi
+from voice_agent.messages import VERSIONS, English, Hindi, lines
 from voice_agent.rag import load_entries
 
 SLOTS = ["9-11", "11-1", "2-4", "4-6"]
@@ -46,3 +46,32 @@ def test_every_faq_entry_has_hindi_text_with_the_same_numbers():
     for entry in load_entries():
         assert re.search(r"[\u0900-\u097F]", entry["body_hindi"]), entry["title"]
         assert numbers(entry["body"]) == numbers(entry["body_hindi"]), entry["title"]
+
+
+# --- The short and simple versions ---
+
+VERSION_PAIRS = [(language, version) for language in VERSIONS for version in ("short", "simple")]
+SAFE = ["DANGER", "DO_NOT_CALL", "TO_HUMAN", "FAILED", "CANCELLED", "NO_ANSWER_KNOWN", "REST_NOT_KNOWN",
+        "slot_full", "another_day", "greeting"]
+
+
+@pytest.mark.parametrize("language, version", VERSION_PAIRS)
+def test_lines_that_protect_people_never_change(language, version):
+    assert not set(SAFE) & names(lines(language, version))
+
+
+def test_both_languages_have_the_same_special_versions():
+    for version in ("short", "simple"):
+        assert names(lines("english", version)) == names(lines("hindi", version))
+
+
+@pytest.mark.parametrize("language, version", VERSION_PAIRS)
+def test_every_version_has_the_same_keys_and_times(language, version):
+    special, normal = lines(language, version), lines(language)
+    for name in ("MENU", "NOT_HOME_MENU"):
+        assert numbers(getattr(special, name)) == numbers(getattr(normal, name))
+    for name, values in CALLS:
+        text = getattr(special, name)(*values)
+        assert numbers(text) == numbers(getattr(normal, name)(*values)) and "None" not in text
+        if name == "ask_time":
+            assert text.count("?") == 1

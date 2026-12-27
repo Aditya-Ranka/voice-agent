@@ -21,8 +21,9 @@ def _save(db: Database, collection: str, doc_id: str, fields: dict) -> None:
     db[collection].replace_one({"_id": doc_id}, doc, upsert=True)
 
 
-def save_transcript(db: Database, call_id: str, visit_id: int, outcome: str, turns: list[dict]) -> None:
-    _save(db, "transcripts", call_id, {"visit_id": visit_id, "outcome": outcome, "turns": turns})
+def save_transcript(db: Database, call_id: str, visit_id: int, outcome: str, turns: list[dict],
+                    profile: dict[str, bool]) -> None:
+    _save(db, "transcripts", call_id, {"visit_id": visit_id, "outcome": outcome, "profile": profile, "turns": turns})
 
 
 def save_extraction(db: Database, call_id: str, turn: int, visit_id: int, reply: str, extracted: dict) -> None:

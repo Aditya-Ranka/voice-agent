@@ -1,7 +1,7 @@
 # Results for the 8 test cases
 
 Written by `uv run python -m voice_agent.cli cases`, for visits on 2026-12-28.
-Call model: `groq:openai/gpt-oss-120b`. Judge model: `groq:openai/gpt-oss-120b`.
+Call model: `groq:openai/gpt-oss-20b`. Judge model: `groq:openai/gpt-oss-120b`.
 The customers' lines are scripted. The graphs, models and databases are the real ones.
 
 | Case | Customer | Outcome | Slot after the call | Sent to a person | As expected |
@@ -29,9 +29,11 @@ The customers' lines are scripted. The graphs, models and databases are the real
 
 Result: **confirmed**. The customer agreed to 9-11.
 
+This call: Hindi.
+
 Replies saved as: wrong_key, key, speech.
 
-JSON (empty fields left out): `{"intent": "other", "problem": "water leak", "landmark": "शिव मंदिर के पास", "language": "hindi"}`
+JSON (empty fields left out): `{"intent": "other", "problem": "water leak", "landmark": "Shiv temple", "language": "hindi"}`
 
 ## Case 1b: Presses 7 twice
 
@@ -42,6 +44,8 @@ JSON (empty fields left out): `{"intent": "other", "problem": "water leak", "lan
 - **Agent:** A colleague will look into this. Your current booking is not confirmed until then. Goodbye.
 
 Result: **needs_human**. No clear choice after two tries. Last reply: 7
+
+This call: English.
 
 Replies saved as: wrong_key, wrong_key.
 
@@ -55,6 +59,8 @@ Sent to a person (the visit waits for them): No clear choice after two tries. La
 - **Customer:** (silence)
 
 Result: **no_answer**. No answer, tried twice.
+
+This call: English.
 
 Replies saved as: no_answer, no_answer.
 
@@ -72,6 +78,8 @@ Sent to a person (the visit waits for them): No answer, tried twice.
 
 Result: **cancelled**. The customer cancelled.
 
+This call: English.
+
 Replies saved as: key, speech, key.
 
 JSON (empty fields left out): `{"intent": "not_home", "language": "english"}`
@@ -87,6 +95,8 @@ JSON (empty fields left out): `{"intent": "not_home", "language": "english"}`
 - **Agent:** हमारी टीम का एक सदस्य इसे देखेगा। तब तक आपकी मौजूदा booking confirm नहीं मानी जाएगी। नमस्ते।
 
 Result: **needs_human**. No clear time after two tries. Last reply: Pata nahi, dekhte hain
+
+This call: Hindi.
 
 Replies saved as: key, speech, speech.
 
@@ -108,11 +118,13 @@ JSON (empty fields left out): `{"intent": "other", "language": "hindi"}`
 
 Result: **confirmed**. The customer agreed to 9-11.
 
+This call: Hindi.
+
 Replies saved as: key, speech, speech.
 
 JSON (empty fields left out): `{"intent": "reschedule", "preferred_slot": "11-1", "language": "english"}`
 
-JSON (empty fields left out): `{"intent": "confirm", "appliance": "air conditioner", "problem": "not cooling", "landmark": "City Mall ke paas", "preferred_date": "tomorrow", "preferred_slot": "9-11", "language": "hinglish"}`
+JSON (empty fields left out): `{"intent": "confirm", "appliance": "AC", "problem": "doesn't cool", "landmark": "City Mall", "preferred_date": "tomorrow", "preferred_slot": "9-11", "part_of_day": "before_lunch", "language": "hinglish"}`
 
 ## Case 6: Reports a burning smell
 
@@ -123,6 +135,8 @@ JSON (empty fields left out): `{"intent": "confirm", "appliance": "air condition
 - **Agent:** कृपया appliance का इस्तेमाल तुरंत बंद कर दें। अगर उस तक पहुँचना सुरक्षित हो, तो switch बंद करके plug निकाल दें, और उससे दूर रहें। हमारी टीम को अभी ख़बर दी जा रही है। अगर आग, धुआँ या gas की smell हो, तो वहाँ से दूर चले जाएँ और 112 पर call करें।
 
 Result: **urgent**. Possible danger: Geyser se jalne ki smell aa rahi hai
+
+This call: Hindi.
 
 Replies saved as: key, speech.
 
@@ -142,13 +156,15 @@ JSON (empty fields left out): `{"intent": "other", "appliance": "geyser", "probl
 
 Result: **confirmed**. The customer agreed to 2-4.
 
+This call: English.
+
 Replies saved as: speech, key, speech.
 
 Sent to a person (the visit can go ahead): Only partly covered: How much will the repair cost?
 
 JSON (empty fields left out): `{"intent": "question", "question": "How much will the repair cost?", "language": "english"}`
 
-JSON (empty fields left out): `{"intent": "other", "appliance": "air conditioner", "problem": "not cooling", "landmark": "near the post office", "language": "english"}`
+JSON (empty fields left out): `{"intent": "other", "appliance": "AC", "problem": "not cooling", "landmark": "near the post office", "language": "english"}`
 
 ## Case 8: Says "Do not call me again"
 
@@ -157,6 +173,8 @@ JSON (empty fields left out): `{"intent": "other", "appliance": "air conditioner
 - **Agent:** I am sorry for the trouble. We will not call you again. Goodbye.
 
 Result: **do_not_call**. The customer asked us not to call again.
+
+This call: English.
 
 Replies saved as: speech.
 
@@ -174,9 +192,11 @@ JSON (empty fields left out): `{"intent": "other", "do_not_call": true, "languag
 
 Result: **confirmed**. The customer agreed to 2-4.
 
+This call: Hindi.
+
 Replies saved as: key, speech.
 
-JSON (empty fields left out): `{"intent": "confirm", "problem": "machine not rotating", "landmark": "SBI Bank", "preferred_date": "tomorrow", "preferred_slot": "2-4", "part_of_day": "after_lunch", "language": "hindi"}`
+JSON (empty fields left out): `{"intent": "confirm", "appliance": "machine", "problem": "machine not spinning", "landmark": "SBI bank", "preferred_slot": "2-4", "part_of_day": "after_lunch", "language": "hindi"}`
 
 ## The schedule built from these calls
 

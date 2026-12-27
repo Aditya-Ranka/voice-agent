@@ -5,7 +5,7 @@ import json
 from voice_agent.cases import CASES
 from voice_agent.db.postgres import ROOT
 from voice_agent.prompts import EXTRACT_REPLY
-from voice_agent.schemas import CustomerReply
+from voice_agent.schemas import FLAGS, CustomerReply
 
 SAMPLES = [json.loads(line) for line in (ROOT / "data/finetune_samples.jsonl").read_text().splitlines()]
 
@@ -24,6 +24,11 @@ def test_every_intent_and_language_appears():
     replies = [CustomerReply(**json.loads(sample["messages"][2]["content"])) for sample in SAMPLES]
     assert {r.intent for r in replies} == {"confirm", "cancel", "reschedule", "not_home", "question", "other"}
     assert {r.language for r in replies} == {"hindi", "english", "hinglish"}
+
+
+def test_every_flag_appears():
+    replies = [json.loads(sample["messages"][2]["content"]) for sample in SAMPLES]
+    assert all({"yes", "not_said"} <= {reply[flag] for reply in replies} for flag in FLAGS)
 
 
 def test_no_test_case_is_used_for_training():

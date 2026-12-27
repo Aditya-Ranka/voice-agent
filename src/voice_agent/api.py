@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from voice_agent import clips, speech
-from voice_agent.call_graph import CallGraph, answer_call, start_call
+from voice_agent.call_graph import CallGraph, answer_call, call_profile, start_call
 from voice_agent.call_queue import CallQueue
 from voice_agent.db import mongo, postgres
 from voice_agent.graphs import open_graph
@@ -194,7 +194,7 @@ def shown(state: dict) -> dict:
     return {
         "call_id": state["call_id"], "visit_id": state["visit_id"], "attempt": state["attempt"],
         "turn": state["turn"], "say": state["say"], "language": state.get("language", "english"),
-        "outcome": outcome, "reason": state.get("reason") if outcome else None,
+        "profile": call_profile(state), "outcome": outcome, "reason": state.get("reason") if outcome else None,
     }
 
 

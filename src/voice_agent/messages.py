@@ -4,6 +4,9 @@ English and Hindi have the same names in them, so the call graph says `lines("hi
 not care which one it got. The Hindi keeps the English words people use on such calls, and avoids verbs
 that would give the agent or the customer a gender.
 
+Each language has a short version for a busy customer and a simple one for a confused customer. They hold
+only the lines that differ. Every other line, such as the danger advice, is the same for everyone.
+
 Answers to questions are read out from data/faq.md and data/prices.md; see rag.py.
 """
 
@@ -25,6 +28,15 @@ class English:
     NO_ANSWER_KNOWN = "I do not have that information, so I am passing your question to a colleague."
     TO_HUMAN = "A colleague will look into this. Your current booking is not confirmed until then. Goodbye."
     FAILED = "Sorry, I am having a technical problem, so a colleague will take over from here. Goodbye."
+
+    # Said once, when the agent first notices.
+    NOTICED = {
+        "frustrated": "I understand, and I apologise for the trouble.",
+        "confused": "No problem, let us go step by step.",
+        "busy": "I will be quick.",
+    }
+    STILL_NOT_UNDERSTOOD = "I am sorry, I still did not get that."  # To a frustrated customer.
+    SORRY_AGAIN = "I am sorry again for the trouble."  # At the end of the call.
 
     @classmethod
     def greeting(cls, name: str, appliance: str, slot: str) -> str:
@@ -94,6 +106,14 @@ class Hindi:
         "माफ़ कीजिए, अभी एक technical problem है, इसलिए आगे की बात हमारी टीम का एक सदस्य सँभालेगा। नमस्ते।"
     )
 
+    NOTICED = {
+        "frustrated": "आपकी परेशानी समझ में आती है, इसके लिए माफ़ी चाहते हैं।",
+        "confused": "कोई बात नहीं, एक-एक करके बात करते हैं।",
+        "busy": "बस एक मिनट लगेगा।",
+    }
+    STILL_NOT_UNDERSTOOD = "माफ़ी चाहते हैं, बात अभी भी समझ नहीं आई।"
+    SORRY_AGAIN = "परेशानी के लिए एक बार फिर माफ़ी चाहते हैं।"
+
     @classmethod
     def greeting(cls, name: str, appliance: str, slot: str) -> str:
         return (f"नमस्ते {name} जी, यह repair service से call है। कल {cls.SPOKEN[slot]} आपके यहाँ {appliance} की visit है।"
@@ -135,5 +155,158 @@ class Hindi:
         return f"कल की visit हटा दी गई है। {day} का समय तय करने के लिए हमारा office आपसे संपर्क करेगा। नमस्ते।"
 
 
-def lines(language: str) -> type[English] | type[Hindi]:
-    return Hindi if language == "hindi" else English
+class EnglishShort(English):
+    MENU = "Press 1 to confirm, 2 to cancel, 3 to reschedule."
+    NOT_HOME_MENU = "Not confirmed. Press 2 to cancel, 3 for another time."
+
+    @classmethod
+    def confirm_time(cls, slot: str) -> str:
+        return f"Your visit is tomorrow, {cls.SPOKEN[slot]}."
+
+    @classmethod
+    def ask_time(cls, open_slots: list[str], keep: str | None, part: str | None = None) -> str:
+        after, or_keep = cls.PART[part], f", or keep {cls.SPOKEN[keep]}?" if keep else "?"
+        if open_slots:
+            return f"Tomorrow{after}: {' or '.join(cls.SPOKEN[s] for s in open_slots)}. Which one, or another day{or_keep}"
+        return f"Nothing {'else ' if keep else ''}open tomorrow{after}. Which other day{or_keep}"
+
+    @classmethod
+    def ask_details(cls, missing: list[str]) -> str:
+        questions = {"problem": "what is wrong", "landmark": "a landmark near you"}
+        text = ", and ".join(questions[m] for m in missing)
+        return f"{text[0].upper()}{text[1:]}?"
+
+    @classmethod
+    def confirmed(cls, slot: str) -> str:
+        return f"Confirmed for tomorrow, {cls.SPOKEN[slot]}. Goodbye."
+
+
+class EnglishSimple(English):
+    MENU = (
+        "A technician is coming to your home tomorrow. If that is fine, press 1. If you do not want the visit, press 2."
+        " If you want another time, press 3."
+    )
+    NOT_HOME_MENU = (
+        "The visit is not confirmed, because an adult must be at home. If you do not want it any more, press 2."
+        " If you want another time, press 3."
+    )
+    EXAMPLE = {
+        "problem": "For example, it does not start, or it makes a noise.",
+        "landmark": "For example, a temple, a shop or a bank.",
+    }
+
+    @classmethod
+    def confirm_time(cls, slot: str) -> str:
+        return f"The visit is tomorrow, {cls.SPOKEN[slot]}."
+
+    @classmethod
+    def ask_time(cls, open_slots: list[str], keep: str | None, part: str | None = None) -> str:
+        after, or_keep = cls.PART[part], f", or shall I keep {cls.SPOKEN[keep]}?" if keep else "?"
+        times = " or ".join(cls.SPOKEN[slot] for slot in open_slots)
+        if not open_slots:
+            text = f"Nothing {'else ' if keep else ''}is free tomorrow{after}. Which other day suits you"
+        elif len(open_slots) == 1:
+            text = f"Tomorrow{after}, {times} is free. Does that suit you, or would you like another day"
+        else:
+            text = f"Tomorrow{after}, you can have {times}. Which one suits you, or would you like another day"
+        return f"Let us choose a time first. {text}{or_keep}"
+
+    @classmethod
+    def ask_details(cls, missing: list[str]) -> str:
+        questions = {
+            "problem": "What is wrong with the appliance?",
+            "landmark": "Which well-known place is near your home? It helps the technician find you.",
+        }
+        return " ".join(f"{questions[m]} {cls.EXAMPLE[m]}" for m in missing)
+
+    @classmethod
+    def confirmed(cls, slot: str) -> str:
+        return (f"Your visit is confirmed for tomorrow, {cls.SPOKEN[slot]}. Please make sure an adult is at home."
+                " You do not need to do anything else. Goodbye.")
+
+
+class HindiShort(Hindi):
+    MENU = "Confirm के लिए 1, cancel के लिए 2, समय बदलने के लिए 3 दबाएँ।"
+    NOT_HOME_MENU = "Visit confirm नहीं की। Cancel के लिए 2, दूसरे समय के लिए 3 दबाएँ।"
+
+    @classmethod
+    def confirm_time(cls, slot: str) -> str:
+        return f"आपकी visit कल {cls.SPOKEN[slot]} है।"
+
+    @classmethod
+    def ask_time(cls, open_slots: list[str], keep: str | None, part: str | None = None) -> str:
+        after, or_keep = cls.PART[part], f", या {cls.SPOKEN[keep]} ही रखें?" if keep else "?"
+        if open_slots:
+            return f"कल{after}: {' या '.join(cls.SPOKEN[s] for s in open_slots)}। कौन सा समय, या कोई और दिन{or_keep}"
+        return f"कल{after} कोई {'और ' if keep else ''}समय खाली नहीं। कौन सा दिन{or_keep}"
+
+    @classmethod
+    def ask_details(cls, missing: list[str]) -> str:
+        questions = {"problem": "क्या ख़राबी है", "landmark": "पास का landmark"}
+        return f"{', और '.join(questions[m] for m in missing)}?"
+
+    @classmethod
+    def confirmed(cls, slot: str) -> str:
+        return f"कल {cls.SPOKEN[slot]} के लिए confirm हो गया। नमस्ते।"
+
+
+class HindiSimple(Hindi):
+    MENU = (
+        "कल आपके घर technician की visit है। ठीक है तो 1 दबाएँ। Visit नहीं चाहिए तो 2 दबाएँ।"
+        " दूसरा समय चाहिए तो 3 दबाएँ।"
+    )
+    NOT_HOME_MENU = (
+        "Visit confirm नहीं की गई, क्योंकि घर पर किसी बड़े का होना ज़रूरी है। Visit नहीं चाहिए तो 2 दबाएँ।"
+        " दूसरा समय चाहिए तो 3 दबाएँ।"
+    )
+    EXAMPLE = {
+        "problem": "जैसे, चालू नहीं होता, या आवाज़ करता है।",
+        "landmark": "जैसे, मंदिर, दुकान या bank।",
+    }
+
+    @classmethod
+    def confirm_time(cls, slot: str) -> str:
+        return f"Visit कल {cls.SPOKEN[slot]} है।"
+
+    @classmethod
+    def ask_time(cls, open_slots: list[str], keep: str | None, part: str | None = None) -> str:
+        after, or_keep = cls.PART[part], f", या {cls.SPOKEN[keep]} ही रखें?" if keep else "?"
+        times = " या ".join(cls.SPOKEN[slot] for slot in open_slots)
+        if not open_slots:
+            text = f"कल{after} कोई {'और ' if keep else ''}समय खाली नहीं है। कौन सा दिन ठीक रहेगा"
+        elif len(open_slots) == 1:
+            text = f"कल{after} {times} का समय खाली है। यह ठीक रहेगा, या कोई और दिन"
+        else:
+            text = f"कल{after} {times} का समय मिल सकता है। कौन सा ठीक रहेगा, या कोई और दिन"
+        return f"पहले समय तय करते हैं। {text}{or_keep}"
+
+    @classmethod
+    def ask_details(cls, missing: list[str]) -> str:
+        questions = {
+            "problem": "Appliance में क्या ख़राबी है?",
+            "landmark": "आपके घर के पास कौन सी जानी-मानी जगह है? इससे technician को घर ढूँढने में आसानी होगी।",
+        }
+        return " ".join(f"{questions[m]} {cls.EXAMPLE[m]}" for m in missing)
+
+    @classmethod
+    def confirmed(cls, slot: str) -> str:
+        return (f"आपकी visit कल {cls.SPOKEN[slot]} के लिए confirm हो गई है। घर पर किसी बड़े का होना ज़रूरी है।"
+                " और कुछ करने की ज़रूरत नहीं है। नमस्ते।")
+
+
+VERSIONS = {
+    "english": {"normal": English, "short": EnglishShort, "simple": EnglishSimple},
+    "hindi": {"normal": Hindi, "short": HindiShort, "simple": HindiSimple},
+}
+EXAMPLES = [*EnglishSimple.EXAMPLE.values(), *HindiSimple.EXAMPLE.values()]
+
+
+def lines(language: str, version: str = "normal") -> type[English] | type[Hindi]:
+    return VERSIONS[language][version]
+
+
+def without_examples(line: str) -> str:
+    """The agent's line as the model may see it, so "a temple" can only come from the customer."""
+    for example in EXAMPLES:
+        line = line.replace(example, "")
+    return " ".join(line.split())

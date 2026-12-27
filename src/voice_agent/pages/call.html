@@ -9,7 +9,10 @@
 <body>
 <main class="booth">
   <header>
-    <h1>Take the repair service's call</h1>
+    <div>
+      <h1>Take the repair service's call</h1>
+      <p class="profile" id="profile" aria-live="polite"></p>
+    </div>
     <div class="dial">
       <select id="visit" aria-label="Customer to play"></select>
       <button class="solid" id="call" disabled>Start call</button>
@@ -57,6 +60,12 @@ function show(text, who = "") {
   return line;
 }
 
+// How the customer is on this call, as the agent understands it.
+function showProfile({ hindi, ...flags }) {
+  const on = Object.keys(flags).filter((flag) => flags[flag]);
+  $("profile").textContent = `This call: ${[hindi ? "Hindi" : "English", ...on].join(", ")}`;
+}
+
 function refresh() {
   const open = call && !call.outcome && !busy;
   document.querySelectorAll(".phone button, .phone input").forEach((element) => { element.disabled = !open; });
@@ -81,6 +90,7 @@ async function work(waiting, step) {
 
 function update(state) {
   call = state;
+  showProfile(state.profile);
   if (state.say) {
     show(state.say).lang = state.language === "hindi" ? "hi" : "en";
     speak(state.call_id, state.turn);

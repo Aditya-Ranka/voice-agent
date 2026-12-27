@@ -8,9 +8,10 @@ shows what happens by default. Run "cli plan" afterwards to make those decisions
 import json
 from dataclasses import dataclass, field
 
-from voice_agent.call_graph import call_customer
+from voice_agent.call_graph import call_customer, call_profile
 from voice_agent.config import MODELS
 from voice_agent.db import mongo, postgres
+from voice_agent.profiles import describe
 from voice_agent.schedule_graph import run_schedule
 
 RESULTS = postgres.ROOT / "results/test_cases.md"
@@ -99,6 +100,7 @@ def run_case(calls, pg, db, case: Case) -> dict:
     result = {
         "case": case, "lines": lines, "outcome": state["outcome"], "reason": state["reason"],
         "slot": booking and booking["slot"], "kinds": [row["kind"] for row in kinds],
+        "profile": describe(call_profile(state)),
         "handoffs": mongo.sent_to_human(db, state["call_id"]),
         "extracted": [d["extracted"] for d in db.extractions.find({"call_id": state["call_id"]}).sort("turn")],
     }
@@ -146,12 +148,12 @@ def report(results: list[dict], plan: dict, rows: list[dict], problems: list[str
     for r in results:
         out += ["", f"## Case {r['case'].name}: {r['case'].title}", ""]
         out += [f"- **{who}:** {text}" for who, text in r["lines"]]
-        out += ["", f"Result: **{r['outcome']}**. {r['reason']}", "", f"Replies saved as: {', '.join(r['kinds'])}."]
+        out += ["", f"Result: **{r['outcome']}**. {r['reason']}", "", f"This call: {r['profile']}.", "", f"Replies saved as: {', '.join(r['kinds'])}."]
         for handoff in r["handoffs"]:
             holds = "the visit waits for them" if handoff["blocking"] else "the visit can go ahead"
             out += ["", f"Sent to a person ({holds}): {handoff['reason']}"]
         for extracted in r["extracted"]:
-            known = {key: value for key, value in extracted.items() if value not in (None, False)}
+            known = {key: value for key, value in extracted.items() if value not in (None, False, "not_said")}
             out += ["", f"JSON (empty fields left out): `{json.dumps(known, ensure_ascii=False)}`"]
     out += [
         "", "## The schedule built from these calls", "",
