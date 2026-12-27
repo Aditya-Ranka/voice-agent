@@ -58,6 +58,14 @@ def test_the_chosen_entry_is_read_out_word_for_word(faq, model_picks):
     assert (found.text, found.complete, found.entries) == (stored, False, ["Visit fee"])
 
 
+def test_a_hindi_call_gets_the_hindi_text_of_the_same_entry(faq, model_picks):
+    seen = model_picks(1)
+    found = rag.answer(faq, "What is the fee?", "hindi")
+    entry = next(e for e in rag.load_entries() if e["title"] == "Visit fee")
+    assert (found.text, found.entries) == (entry["body_hindi"], ["Visit fee"])
+    assert "Hindi" not in seen[0][1][1] and entry["body_hindi"] not in seen[0][1][1]
+
+
 def test_choosing_nothing_means_not_known(faq, model_picks):
     model_picks(complete=True)  # Even if the model wrongly calls that complete.
     found = rag.answer(faq, "What is the fee?")

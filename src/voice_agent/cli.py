@@ -6,7 +6,7 @@ import sys
 
 from psycopg.errors import DuplicateObject, DuplicateTable
 
-from voice_agent import cases, clips, messages, rag
+from voice_agent import cases, clips, rag
 from voice_agent.call_graph import CallFailed, CallGraph, call_customer, run_call
 from voice_agent.call_queue import CallQueue
 from voice_agent.db import mongo, postgres
@@ -59,7 +59,7 @@ def call(visit_id: int, resume: str | None) -> int:
             else:
                 state = call_customer(graph, visit_id, type_reply)
         except CallFailed as error:
-            print(f"\nAgent: {messages.FAILED}\n\nThe call failed and was passed to a person. {error}")
+            print(f"\nAgent: {error.say}\n\nThe call failed and was passed to a person. {error}")
             return 1
     if state["say"]:
         print(f"\nAgent: {state['say']}")

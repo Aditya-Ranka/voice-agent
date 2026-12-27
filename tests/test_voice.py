@@ -11,7 +11,7 @@ from conftest import seeded_schema
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.postgres import PostgresSaver
 
-from voice_agent import clips, speech
+from voice_agent import clips, messages, speech
 from voice_agent.api import create_app
 from voice_agent.call_graph import CallGraph, spoken_key
 from voice_agent.call_queue import CallQueue
@@ -54,6 +54,13 @@ def test_a_line_becomes_sound_and_a_repeated_line_is_not_paid_for_again(sarvam):
     sent, answers = sarvam
     answers.append((200, {"audios": [base64.b64encode(b"mp3").decode()]}))
     assert speech.speak("Hello") == speech.speak("Hello") == b"mp3" and len(sent) == 1
+
+
+def test_each_language_is_read_out_as_itself(sarvam):
+    sent, answers = sarvam
+    answers += [(200, {"audios": [base64.b64encode(b"mp3").decode()]})] * 2
+    speech.speak("299", "hindi"), speech.speak("299", "english")
+    assert [request["json"]["language_code"] for _, request in sent] == ["hi-IN", "en-IN"]
 
 
 @pytest.mark.parametrize("trouble", [(429, {}), (503, {}), httpx.ConnectError("offline")])
@@ -141,12 +148,12 @@ def line(place):
 
 def test_a_whole_call_in_the_browser(line, monkeypatch):
     monkeypatch.setattr(speech, "transcribe", lambda audio, kind: "पानी लीक हो रहा है, शिव मंदिर के पास")
-    monkeypatch.setattr(speech, "speak", lambda text: text.encode())
+    monkeypatch.setattr(speech, "speak", lambda text, language: f"{language}: {text}".encode())
     said = line.start(1)
-    assert said["turn"] == 0 and said["say"].startswith("Hello Anita Sharma") and said["outcome"] is None
+    assert said["turn"] == 0 and said["say"].startswith("नमस्ते Anita Sharma") and said["language"] == "hindi" and said["outcome"] is None
     sound = line.api.get(f"/browser-calls/{said['call_id']}/speech")
-    assert sound.content.decode() == said["say"] and sound.headers["content-type"] == "audio/mpeg"
-    assert "I did not get that" in line.reply("7")["say"]
+    assert sound.content.decode() == f"hindi: {said['say']}" and sound.headers["content-type"] == "audio/mpeg"
+    assert "समझ नहीं आया" in line.reply("7")["say"]
     line.reply("1")
     heard = line.api.post("/transcribe", content=b"sound", headers={"Content-Type": "audio/webm;codecs=opus"}).json()
     assert line.reply(heard["text"])["outcome"] == "confirmed"
@@ -186,7 +193,7 @@ def test_when_both_models_fail_the_customer_is_told(line):
     line.start(1)
     line.models["hear"] = down
     state = line.reply("Do not call me again")
-    assert state["outcome"] == "failed" and "a colleague will take over" in state["say"]
+    assert state["outcome"] == "failed" and state["say"] == messages.Hindi.FAILED
 
 
 def test_danger_is_still_caught_while_the_models_are_down(line):
@@ -264,7 +271,7 @@ def test_a_spoken_number_is_a_key(said, key):
 
 def test_a_number_is_a_key_only_at_the_menu(line):
     line.start(3)
-    assert "Your visit is tomorrow" in line.reply("One.")["say"] and line.saved() == ["1"]
+    assert messages.Hindi.confirm_time("2-4") in line.reply("One.")["say"] and line.saved() == ["1"]
     line.models["hear"] = lambda question, reply: fakes.CustomerReply(**fakes.EMPTY)
     line.reply("Two.")
     assert line.status(3) != "cancelled" and line.saved() == ["1", "Two."]

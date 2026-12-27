@@ -21,7 +21,7 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "ollama:qwen3-embedding:0.6b")
 
 # The agent's voice, by Sarvam. Other voices: https://docs.sarvam.ai (Bulbul, voices)
 VOICE_MODEL = os.getenv("VOICE_MODEL", "bulbul:v4-flash")
-VOICE = os.getenv("VOICE", "simran_en_customer")
+VOICE = os.getenv("VOICE", "simran_enhi_customer")  # Made for Hindi and English mixed.
 
 
 def require(name: str) -> str:

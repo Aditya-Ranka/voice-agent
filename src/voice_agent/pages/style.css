@@ -19,7 +19,8 @@ p { margin: 0; }
   grid-template-columns: 1fr 330px; }
 .booth header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; justify-content: space-between; }
 .dial { display: flex; gap: .6rem; }
-.dial select { background: var(--enamel); border: 2px solid var(--ink); border-radius: 6px; padding: .5rem; max-width: 100%; }
+.dial select { background: var(--enamel); border: 2px solid var(--ink); border-radius: 6px; padding: .5rem; width: 100%; max-width: max-content; min-width: 0; }
+.dial button { flex: none; }
 
 .window { background: var(--glass); border: 5px solid var(--ink); border-radius: 10px; height: 34rem; padding: 1.4rem;
   overflow-y: auto; display: flex; flex-direction: column; gap: .9rem; }

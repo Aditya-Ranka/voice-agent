@@ -95,7 +95,7 @@ def seed(conn: psycopg.Connection, reset: bool = False) -> date:
 def load_booking(conn: psycopg.Connection, visit_id: int) -> dict | None:
     """The visit, its customer and its slot, or None if it has no booking."""
     return conn.execute(
-        "SELECT c.id AS customer_id, c.name, c.do_not_call, v.appliance, v.problem, v.landmark, s.slot"
+        "SELECT c.id AS customer_id, c.name, c.language, c.do_not_call, v.appliance, v.problem, v.landmark, s.slot"
         " FROM schedule s JOIN visits v ON v.id = s.visit_id JOIN customers c ON c.id = v.customer_id"
         " WHERE s.visit_id = %s",
         (visit_id,),

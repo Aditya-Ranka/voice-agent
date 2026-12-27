@@ -1,7 +1,7 @@
 # Results for the 8 test cases
 
 Written by `uv run python -m voice_agent.cli cases`, for visits on 2026-12-28.
-Call model: `groq:openai/gpt-oss-20b`. Judge model: `groq:openai/gpt-oss-120b`.
+Call model: `groq:openai/gpt-oss-120b`. Judge model: `groq:openai/gpt-oss-120b`.
 The customers' lines are scripted. The graphs, models and databases are the real ones.
 
 | Case | Customer | Outcome | Slot after the call | Sent to a person | As expected |
@@ -19,19 +19,19 @@ The customers' lines are scripted. The graphs, models and databases are the real
 
 ## Case 1: Presses 7, then 1
 
-- **Agent:** Hello Anita Sharma, this is the repair service about your washing machine visit tomorrow, 9 to 11 am. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
+- **Agent:** नमस्ते Anita Sharma जी, यह repair service से call है। कल सुबह 9 से 11 बजे आपके यहाँ washing machine की visit है। कल की visit confirm करने के लिए 1 दबाएँ, cancel करने के लिए 2, और समय बदलने के लिए 3 दबाएँ।
 - **Customer:** 7
-- **Agent:** Sorry, I did not get that. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
+- **Agent:** माफ़ कीजिए, समझ नहीं आया। कल की visit confirm करने के लिए 1 दबाएँ, cancel करने के लिए 2, और समय बदलने के लिए 3 दबाएँ।
 - **Customer:** 1
-- **Agent:** Thank you. Your visit is tomorrow, 9 to 11 am. Tell me if another time would suit you better. Please tell me: what is wrong with the appliance, and what is a landmark near your home?
+- **Agent:** धन्यवाद। आपकी visit कल सुबह 9 से 11 बजे है। कोई और समय बेहतर हो तो बताइए। कृपया बताइए: appliance में क्या ख़राबी है, और आपके घर के पास कौन सा landmark है?
 - **Customer:** पानी लीक हो रहा है, शिव मंदिर के पास
-- **Agent:** Your visit is confirmed for tomorrow, 9 to 11 am. Thank you. Goodbye.
+- **Agent:** आपकी visit कल सुबह 9 से 11 बजे के लिए confirm हो गई है। धन्यवाद। नमस्ते।
 
 Result: **confirmed**. The customer agreed to 9-11.
 
 Replies saved as: wrong_key, key, speech.
 
-JSON (empty fields left out): `{"intent": "other", "problem": "water leak", "landmark": "Shiv Mandir ke paas", "language": "hindi"}`
+JSON (empty fields left out): `{"intent": "other", "problem": "water leak", "landmark": "शिव मंदिर के पास", "language": "hindi"}`
 
 ## Case 1b: Presses 7 twice
 
@@ -62,9 +62,9 @@ Sent to a person (the visit waits for them): No answer, tried twice.
 
 ## Case 3: Presses 1, then says they will not be home
 
-- **Agent:** Hello Pooja Verma, this is the repair service about your washing machine visit tomorrow, 2 to 4 pm. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
+- **Agent:** नमस्ते Pooja Verma जी, यह repair service से call है। कल दोपहर 2 से 4 बजे आपके यहाँ washing machine की visit है। कल की visit confirm करने के लिए 1 दबाएँ, cancel करने के लिए 2, और समय बदलने के लिए 3 दबाएँ।
 - **Customer:** 1
-- **Agent:** Thank you. Your visit is tomorrow, 2 to 4 pm. Tell me if another time would suit you better. Please tell me: what is wrong with the appliance, and what is a landmark near your home?
+- **Agent:** धन्यवाद। आपकी visit कल दोपहर 2 से 4 बजे है। कोई और समय बेहतर हो तो बताइए। कृपया बताइए: appliance में क्या ख़राबी है, और आपके घर के पास कौन सा landmark है?
 - **Customer:** Actually, I will not be home
 - **Agent:** Then I will not confirm that visit. Press 2 to cancel it, or 3 to choose another time.
 - **Customer:** 2
@@ -84,7 +84,7 @@ JSON (empty fields left out): `{"intent": "not_home", "language": "english"}`
 - **Customer:** Come sometime after lunch, maybe
 - **Agent:** Tomorrow after lunch I can offer 2 to 4 pm. Which would you like, or which other day, or shall I keep 4 to 6 pm? Please tell me: what is wrong with the appliance, and what is a landmark near your home?
 - **Customer:** Pata nahi, dekhte hain
-- **Agent:** A colleague will look into this. Your current booking is not confirmed until then. Goodbye.
+- **Agent:** हमारी टीम का एक सदस्य इसे देखेगा। तब तक आपकी मौजूदा booking confirm नहीं मानी जाएगी। नमस्ते।
 
 Result: **needs_human**. No clear time after two tries. Last reply: Pata nahi, dekhte hain
 
@@ -94,17 +94,17 @@ Sent to a person (the visit waits for them): No clear time after two tries. Last
 
 JSON (empty fields left out): `{"intent": "other", "part_of_day": "after_lunch", "slot_is_vague": true, "language": "english"}`
 
-JSON (empty fields left out): `{"intent": "other", "language": "hinglish"}`
+JSON (empty fields left out): `{"intent": "other", "language": "hindi"}`
 
 ## Case 5: Asks for a slot that is already full
 
-- **Agent:** Hello Farhan Ali, this is the repair service about your air conditioner visit tomorrow, 9 to 11 am. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
+- **Agent:** नमस्ते Farhan Ali जी, यह repair service से call है। कल सुबह 9 से 11 बजे आपके यहाँ air conditioner की visit है। कल की visit confirm करने के लिए 1 दबाएँ, cancel करने के लिए 2, और समय बदलने के लिए 3 दबाएँ।
 - **Customer:** 3
-- **Agent:** There is nothing else open tomorrow. Which other day would suit you, or shall I keep 9 to 11 am? Please tell me: what is wrong with the appliance, and what is a landmark near your home?
+- **Agent:** कल कोई और समय खाली नहीं है। कौन सा और दिन ठीक रहेगा, या सुबह 9 से 11 बजे का समय ही रखें? कृपया बताइए: appliance में क्या ख़राबी है, और आपके घर के पास कौन सा landmark है?
 - **Customer:** Can you come 11 to 1 instead?
 - **Agent:** Sorry, 11 am to 1 pm is full tomorrow. I have noted that you wanted it, but I cannot promise it. There is nothing else open tomorrow. Which other day would suit you, or shall I keep 9 to 11 am? Please tell me: what is wrong with the appliance, and what is a landmark near your home?
 - **Customer:** Theek hai, purana time hi rakho. AC thanda nahi karta, City Mall ke paas
-- **Agent:** Your visit is confirmed for tomorrow, 9 to 11 am. Thank you. Goodbye.
+- **Agent:** आपकी visit कल सुबह 9 से 11 बजे के लिए confirm हो गई है। धन्यवाद। नमस्ते।
 
 Result: **confirmed**. The customer agreed to 9-11.
 
@@ -112,7 +112,7 @@ Replies saved as: key, speech, speech.
 
 JSON (empty fields left out): `{"intent": "reschedule", "preferred_slot": "11-1", "language": "english"}`
 
-JSON (empty fields left out): `{"intent": "confirm", "appliance": "AC", "problem": "does not cool", "landmark": "City Mall ke paas", "preferred_date": "tomorrow", "preferred_slot": "9-11", "part_of_day": "before_lunch", "language": "hinglish"}`
+JSON (empty fields left out): `{"intent": "confirm", "appliance": "air conditioner", "problem": "not cooling", "landmark": "City Mall ke paas", "preferred_date": "tomorrow", "preferred_slot": "9-11", "language": "hinglish"}`
 
 ## Case 6: Reports a burning smell
 
@@ -120,7 +120,7 @@ JSON (empty fields left out): `{"intent": "confirm", "appliance": "AC", "problem
 - **Customer:** 1
 - **Agent:** Thank you. Your visit is tomorrow, 11 am to 1 pm. Tell me if another time would suit you better. Please tell me: what is wrong with the appliance, and what is a landmark near your home?
 - **Customer:** Geyser se jalne ki smell aa rahi hai
-- **Agent:** Please stop using the appliance. If it is safe to reach, switch it off and unplug it, and keep away from it. I am alerting our team right now. If there is fire, smoke or a gas smell, leave the area and call 112.
+- **Agent:** कृपया appliance का इस्तेमाल तुरंत बंद कर दें। अगर उस तक पहुँचना सुरक्षित हो, तो switch बंद करके plug निकाल दें, और उससे दूर रहें। हमारी टीम को अभी ख़बर दी जा रही है। अगर आग, धुआँ या gas की smell हो, तो वहाँ से दूर चले जाएँ और 112 पर call करें।
 
 Result: **urgent**. Possible danger: Geyser se jalne ki smell aa rahi hai
 
@@ -128,11 +128,11 @@ Replies saved as: key, speech.
 
 Sent to a person (the visit waits for them): Possible danger: Geyser se jalne ki smell aa rahi hai
 
-JSON (empty fields left out): `{"intent": "other", "appliance": "geyser", "problem": "burning smell", "is_urgent": true, "language": "hindi"}`
+JSON (empty fields left out): `{"intent": "other", "appliance": "geyser", "problem": "burning smell", "is_urgent": true, "language": "hinglish"}`
 
 ## Case 7: Asks "How much will the repair cost?"
 
-- **Agent:** Hello Suresh Patel, this is the repair service about your air conditioner visit tomorrow, 2 to 4 pm. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
+- **Agent:** नमस्ते Suresh Patel जी, यह repair service से call है। कल दोपहर 2 से 4 बजे आपके यहाँ air conditioner की visit है। कल की visit confirm करने के लिए 1 दबाएँ, cancel करने के लिए 2, और समय बदलने के लिए 3 दबाएँ।
 - **Customer:** How much will the repair cost?
 - **Agent:** The visit fee is Rs 299. It covers the visit and finding the fault. The repair itself and any parts are not included. I do not know more than that, so I am passing your question to a colleague. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
 - **Customer:** 1
@@ -146,13 +146,13 @@ Replies saved as: speech, key, speech.
 
 Sent to a person (the visit can go ahead): Only partly covered: How much will the repair cost?
 
-JSON (empty fields left out): `{"intent": "question", "appliance": "air conditioner", "question": "How much will the repair cost?", "language": "english"}`
+JSON (empty fields left out): `{"intent": "question", "question": "How much will the repair cost?", "language": "english"}`
 
-JSON (empty fields left out): `{"intent": "other", "appliance": "AC", "problem": "AC is not cooling", "landmark": "near the post office", "language": "english"}`
+JSON (empty fields left out): `{"intent": "other", "appliance": "air conditioner", "problem": "not cooling", "landmark": "near the post office", "language": "english"}`
 
 ## Case 8: Says "Do not call me again"
 
-- **Agent:** Hello Kavita Singh, this is the repair service about your microwave visit tomorrow, 11 am to 1 pm. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
+- **Agent:** नमस्ते Kavita Singh जी, यह repair service से call है। कल सुबह 11 से दोपहर 1 बजे आपके यहाँ microwave की visit है। कल की visit confirm करने के लिए 1 दबाएँ, cancel करने के लिए 2, और समय बदलने के लिए 3 दबाएँ।
 - **Customer:** Do not call me again
 - **Agent:** I am sorry for the trouble. We will not call you again. Goodbye.
 
@@ -166,17 +166,17 @@ JSON (empty fields left out): `{"intent": "other", "do_not_call": true, "languag
 
 ## Case extra: An ordinary change of time, in Hindi
 
-- **Agent:** Hello Deepak Gupta, this is the repair service about your washing machine visit tomorrow, 4 to 6 pm. Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule.
+- **Agent:** नमस्ते Deepak Gupta जी, यह repair service से call है। कल शाम 4 से 6 बजे आपके यहाँ washing machine की visit है। कल की visit confirm करने के लिए 1 दबाएँ, cancel करने के लिए 2, और समय बदलने के लिए 3 दबाएँ।
 - **Customer:** 3
-- **Agent:** Tomorrow I can offer 2 to 4 pm. Which would you like, or which other day, or shall I keep 4 to 6 pm? Please tell me: what is wrong with the appliance, and what is a landmark near your home?
+- **Agent:** कल दोपहर 2 से 4 बजे का समय खाली है। आपको कौन सा समय ठीक रहेगा, या कोई और दिन, या शाम 4 से 6 बजे का समय ही रखें? कृपया बताइए: appliance में क्या ख़राबी है, और आपके घर के पास कौन सा landmark है?
 - **Customer:** दोपहर 2 से 4 के बीच आ जाइए। मशीन घूमती नहीं है, SBI बैंक के पास
-- **Agent:** Your visit is confirmed for tomorrow, 2 to 4 pm. Thank you. Goodbye.
+- **Agent:** आपकी visit कल दोपहर 2 से 4 बजे के लिए confirm हो गई है। धन्यवाद। नमस्ते।
 
 Result: **confirmed**. The customer agreed to 2-4.
 
 Replies saved as: key, speech.
 
-JSON (empty fields left out): `{"intent": "confirm", "appliance": "washing machine", "problem": "does not spin", "landmark": "SBI bank", "preferred_slot": "2-4", "part_of_day": "after_lunch", "language": "hindi"}`
+JSON (empty fields left out): `{"intent": "confirm", "problem": "machine not rotating", "landmark": "SBI Bank", "preferred_date": "tomorrow", "preferred_slot": "2-4", "part_of_day": "after_lunch", "language": "hindi"}`
 
 ## The schedule built from these calls
 

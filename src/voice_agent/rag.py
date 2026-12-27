@@ -4,6 +4,8 @@
 
 The agent reads the chosen entries out word for word. When the model wrote the answers
 itself, it dropped the conditions of the warranty and invented a promise of a quote.
+Each entry has the same text in Hindi. Questions are matched with the English one only, which is what
+results/embedding_test.md measured, and the Hindi one is read out if the call is in Hindi.
 """
 
 import re
@@ -35,8 +37,11 @@ def load_entries() -> list[dict]:
     entries = []
     for source in SOURCES:
         for section in re.split(r"^## ", (ROOT / "data" / source).read_text(), flags=re.M)[1:]:
-            title, body = section.split("\n", 1)
-            entries.append({"title": title.strip(), "body": body.strip(), "source": source})
+            title, text = section.split("\n", 1)
+            body, hindi = text.split("\nHindi:")  # An entry without its Hindi text is an error here.
+            entries.append(
+                {"title": title.strip(), "body": body.strip(), "body_hindi": hindi.strip(), "source": source}
+            )
     return entries
 
 
@@ -47,8 +52,10 @@ def index(conn) -> int:
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("DELETE FROM faq_chunks")
         cur.executemany(
-            "INSERT INTO faq_chunks (title, body, source, embed_model, embedding) VALUES (%s, %s, %s, %s, %s)",
-            [(e["title"], e["body"], e["source"], EMBED_MODEL, str(v)) for e, v in zip(entries, vectors, strict=True)],
+            "INSERT INTO faq_chunks (title, body, body_hindi, source, embed_model, embedding)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            [(e["title"], e["body"], e["body_hindi"], e["source"], EMBED_MODEL, str(v))
+             for e, v in zip(entries, vectors, strict=True)],
         )
     return len(entries)
 
@@ -56,7 +63,7 @@ def index(conn) -> int:
 def search(conn, question: str) -> list[dict]:
     """The closest entries, best first. <=> is cosine distance, so 1 minus it is similarity."""
     rows = conn.execute(
-        "SELECT title, body, 1 - (embedding <=> %(q)s::vector) AS similarity FROM faq_chunks"
+        "SELECT title, body, body_hindi, 1 - (embedding <=> %(q)s::vector) AS similarity FROM faq_chunks"
         " WHERE embed_model = %(model)s ORDER BY embedding <=> %(q)s::vector LIMIT %(n)s",
         {"q": str(embed_question(question)), "model": EMBED_MODEL, "n": ENTRIES_USED},
     ).fetchall()
@@ -65,7 +72,7 @@ def search(conn, question: str) -> list[dict]:
     return [row for row in rows if row["similarity"] >= MIN_SIMILARITY]
 
 
-def answer(conn, question: str) -> Answer:
+def answer(conn, question: str, language: str = "english") -> Answer:
     found = search(conn, question)
     if not found:
         return Answer(None, complete=False)
@@ -74,4 +81,5 @@ def answer(conn, question: str) -> Answer:
     chosen = [found[n - 1] for n in dict.fromkeys(choice.entries) if 1 <= n <= len(found)][:MOST_READ_OUT]
     if not chosen:
         return Answer(None, complete=False)
-    return Answer(" ".join(row["body"] for row in chosen), choice.complete, [row["title"] for row in chosen])
+    body = "body_hindi" if language == "hindi" else "body"
+    return Answer(" ".join(row[body] for row in chosen), choice.complete, [row["title"] for row in chosen])

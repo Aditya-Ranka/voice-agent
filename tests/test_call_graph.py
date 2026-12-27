@@ -6,6 +6,7 @@ import pytest
 from conftest import Collection
 from langgraph.checkpoint.memory import InMemorySaver
 
+from voice_agent import call_graph, messages
 from voice_agent.call_graph import MAX_TURNS, CallFailed, CallGraph, call_customer, run_call
 from voice_agent.danger import mentions_danger
 from voice_agent.models import ModelsFailed
@@ -46,7 +47,7 @@ class Line:
 class World:
     def __init__(self, pg):
         self.pg, self.mongo, self.saver = pg, defaultdict(Collection), InMemorySaver()
-        self.answer = lambda question: Answer(None, complete=False)  # Tests replace this.
+        self.answer = lambda question, language: Answer(None, complete=False)  # Tests replace this.
 
     def graph(self, line):
         return CallGraph(self.pg, self.mongo, line.extract, self.answer).compile(self.saver)
@@ -75,6 +76,8 @@ class World:
 
 @pytest.fixture
 def world(db):
+    """Everyone has English on record here. The tests for Hindi are at the end."""
+    db.execute("UPDATE customers SET language = 'english'")
     return World(db)
 
 
@@ -221,21 +224,21 @@ def test_case_7_unknown_question_is_passed_on_and_the_call_continues(world):
 
 
 def test_case_7_a_partial_answer_is_given_and_the_rest_passed_on(world):
-    world.answer = lambda q: Answer("The visit fee is Rs 299.", complete=False, entries=["Visit fee"])
+    world.answer = lambda question, language: Answer("The visit fee is Rs 299.", complete=False, entries=["Visit fee"])
     assert world.call(1, "1", {"intent": "question", "question": "Repair cost?"}, DETAILS)["outcome"] == "confirmed"
     assert world.line.heard_lines[2].startswith("The visit fee is Rs 299. I do not know more than that")
     assert world.handoffs() == [("question_passed_on", False)]
 
 
 def test_a_full_answer_needs_no_person(world):
-    world.answer = lambda q: Answer("Cash, UPI or card.", complete=True, entries=["How can I pay?"])
+    world.answer = lambda question, language: Answer("Cash, UPI or card.", complete=True, entries=["How can I pay?"])
     assert world.call(1, "1", {"intent": "question", "question": "How do I pay?"}, DETAILS)["outcome"] == "confirmed"
     assert world.line.heard_lines[2].startswith("Cash, UPI or card. Please tell me")
     assert world.handoffs() == []
 
 
 def test_a_broken_faq_search_does_not_end_the_call(world):
-    def broken(question):
+    def broken(question, language):
         raise ConnectionError("Ollama is not running")
     world.answer = broken
     assert world.call(1, "1", {"intent": "question", "question": "How do I pay?"}, DETAILS)["outcome"] == "confirmed"
@@ -313,3 +316,87 @@ def test_danger_words(text):
 ])
 def test_ordinary_words_are_not_danger(text):
     assert not mentions_danger(text)
+
+
+# --- The language the agent speaks ---
+
+
+@pytest.fixture
+def hindi_world(db):
+    db.execute("UPDATE customers SET language = 'hindi'")
+    return World(db)
+
+
+def speaks_hindi(text):
+    return any("\u0900" <= letter <= "\u097f" for letter in text)
+
+
+def test_the_call_opens_in_the_language_on_record(db):
+    customers = db.execute("SELECT id, language FROM customers WHERE id <= 10").fetchall()
+    assert {row["language"] for row in customers} == {"hindi", "english"}
+    for row in customers:
+        world = World(db)
+        world.call(row["id"], "2")
+        assert speaks_hindi(world.line.heard_lines[0]) == (row["language"] == "hindi")
+    assert "Press 1 to confirm tomorrow's visit, 2 to cancel, 3 to reschedule." == messages.English.MENU
+
+
+def test_a_whole_call_in_hindi(hindi_world):
+    state = hindi_world.call(1, "7", "1", {**DETAILS, "language": "hindi"})
+    assert all(speaks_hindi(line) for line in [*hindi_world.line.heard_lines, state["say"]])
+    assert state["outcome"] == "confirmed" and not speaks_hindi(state["reason"])  # The office reads English.
+
+
+def next_language(now, reply, **heard):
+    return call_graph.next_language({"language": now}, reply, CustomerReply(**{**EMPTY, **heard}))
+
+
+@pytest.mark.parametrize("now, reply, heard, then", [
+    ("english", "theek hai", {"language": "hinglish"}, "hindi"),
+    ("english", "हाँ", {"language": "hindi"}, "hindi"),
+    ("english", "ओके", {"language": "english"}, "english"),  # English, written in Hindi letters.
+    ("hindi", "OK", {}, "hindi"),
+    ("hindi", "yes, please confirm", {}, "hindi"),
+    ("hindi", "I will not be home", {}, "english"),
+    ("hindi", "there is smoke", {"is_urgent": True}, "english"),
+    ("hindi", "there is smoke", {}, "english"),  # Only the keyword check saw the danger.
+])
+def test_the_agent_follows_the_customers_language(now, reply, heard, then):
+    assert next_language(now, reply, **heard) == then
+
+
+def test_the_change_is_heard_in_the_very_next_line_and_can_go_back(world):
+    hindi = {"problem": "leaking", "language": "hinglish"}
+    state = world.call(1, "1", hindi, "please come near the Shiv temple")
+    assert [speaks_hindi(line) for line in world.line.heard_lines] == [False, False, True]
+    assert not speaks_hindi(state["say"])
+
+
+def test_danger_advice_comes_in_the_language_of_the_report(world):
+    state = world.call(1, "1", {"is_urgent": True, "language": "hindi"})
+    assert state["say"] == messages.Hindi.DANGER
+
+
+def test_with_the_models_down_hindi_script_still_gets_hindi_advice(world):
+    line = Line("धुआँ निकल रहा है")
+    line.extractions["धुआँ निकल रहा है"] = "fail"
+    assert run_call(world.graph(line), 1, line)["say"] == messages.Hindi.DANGER
+
+
+def test_a_failed_call_ends_in_the_right_language(hindi_world):
+    line = Line("mera fridge")
+    line.extractions["mera fridge"] = "fail"
+    with pytest.raises(CallFailed) as failure:
+        run_call(hindi_world.graph(line), 1, line)
+    assert failure.value.say == messages.Hindi.FAILED
+
+
+def test_answers_are_asked_for_in_the_language_of_the_question(world):
+    asked = []
+    world.answer = lambda question, language: asked.append(language) or Answer("ok", complete=True)
+    world.call(1, {"intent": "question", "question": "Fee?", "language": "hinglish"}, "2")
+    assert asked == ["hindi"]
+
+
+def test_a_call_saved_before_this_feature_continues_in_english():
+    assert call_graph.lines_for({"say": "Hello"}) is messages.English

@@ -80,7 +80,8 @@ CREATE TABLE schedule (
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
 CREATE TABLE faq_chunks (
     title       text PRIMARY KEY,
-    body        text NOT NULL,
+    body        text NOT NULL,  -- English. Only this is searched.
+    body_hindi  text NOT NULL,  -- Read out instead of body when the call is in Hindi.
     source      text NOT NULL,
     embed_model text NOT NULL,  -- Vectors from different models cannot be compared.
     embedding   vector NOT NULL

@@ -2,7 +2,7 @@
 
 A home appliance repair service has 10 visits booked for tomorrow. This system calls each customer, confirms the visit, collects the details, and builds tomorrow's schedule, so technicians do not reach locked or unready homes.
 
-It works as a **text simulation** of the calls: you type the customer's side. It understands Hindi, English and Hinglish, and replies in English. All data is made up.
+It works as a **text simulation** of the calls: you type the customer's side. It understands Hindi, English and Hinglish, and replies in Hindi or English. All data is made up.
 
 ## How it works
 
@@ -83,7 +83,7 @@ To change a model, edit `CALL_MODEL` or `JUDGE_MODEL` in `.env`. Another provide
 
 ## Test cases
 
-All 8 gave the expected result in one full run with the real models and databases. The customers' lines were scripted. The [full results](results/test_cases.md) have every conversation.
+All 8 gave the expected result in one full run with the real models and databases. The customers' lines were scripted. That run used the 120b model for the calls as well as the judging, not the default 20b. The [full results](results/test_cases.md) have every conversation.
 
 | # | Customer | What the system does |
 |---|---|---|
@@ -101,6 +101,12 @@ Unit tests cover the same cases with a fake model. They need only `DATABASE_URL`
 ```bash
 uv run pytest
 ```
+
+## Hindi and English
+
+The agent opens in the language on the customer's record, then follows the customer. A reply in Hindi or a mix changes it to Hindi. An English reply changes it to English only from 4 words, because Hindi speakers also say "OK" or "yes, confirm". Danger is the exception: it is answered in the language it was reported in, however short.
+
+Every line and every FAQ entry is written in both languages, not translated by a model, so a price or a promise cannot change on the way. A test compares the numbers in each pair. Questions are matched against the English entries only, and reasons for the office stay in English.
 
 ## Talk to the agent
 
@@ -170,7 +176,8 @@ In a [check with real worker programs](results/scaling.md) and a fake model, thr
 ## Limits
 
 - The voice call is in the browser. Real phone calls are not built yet.
-- It is press-to-talk: the customer takes turns with the agent. The agent understands Hindi, but speaks English.
+- It is press-to-talk: the customer takes turns with the agent.
+- The agent changes language on what the model hears, so a wrong guess means one line in the other language. A Hindi customer who gives only short English replies keeps hearing Hindi.
 - Customer audio is sent to Sarvam. This project does not store it, only the text.
 - The test cases are one run of scripted conversations, so they do not measure accuracy with real customers.
 - Groq's free tier allows 10 requests a minute and 100 a day per model. More workers do not raise that limit.

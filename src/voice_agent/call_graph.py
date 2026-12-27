@@ -20,10 +20,10 @@ import langsmith
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from voice_agent import messages as say
 from voice_agent import rag
 from voice_agent.danger import mentions_danger
 from voice_agent.db import mongo, postgres
+from voice_agent.messages import English, Hindi, lines
 from voice_agent.models import ModelsFailed, ask
 from voice_agent.prompts import reply_messages
 from voice_agent.schemas import CustomerReply
@@ -37,6 +37,8 @@ SPOKEN_KEYS = {
 }
 AFTERNOON = {"2-4", "4-6"}
 MAX_TURNS = 12
+# Hindi speakers also say "OK" or "yes, confirm", so a short English reply does not change the language.
+MIN_ENGLISH_WORDS = 4
 
 # Outcomes where nobody agreed to a visit, so it must wait for a person.
 NEEDS_PERSON = {"urgent", "do_not_call", "needs_human", "failed"}
@@ -44,6 +46,10 @@ NEEDS_PERSON = {"urgent", "do_not_call", "needs_human", "failed"}
 
 class CallFailed(Exception):
     """Both models failed. Raised after saving, so the LangSmith trace shows a failed run."""
+
+    def __init__(self, reason: str, say: str = ""):
+        super().__init__(reason)
+        self.say = say  # The agent's last words.
 
 
 class CallState(TypedDict, total=False):
@@ -54,6 +60,7 @@ class CallState(TypedDict, total=False):
     customer: str
     appliance: str
     slot: str  # The slot they hold now.
+    language: str  # hindi or english: what the agent speaks now. Starts as the one on record.
     # This turn
     turn: int
     say: str
@@ -90,9 +97,9 @@ class CallGraph:
     """The steps of a call, with the databases and model they use passed in for testing."""
 
     def __init__(self, pg, mongo_db, extract: Callable[[str, str], CustomerReply] = extract_reply,
-                 answer: Callable[[str], rag.Answer] | None = None):
+                 answer: Callable[[str, str], rag.Answer] | None = None):
         self.pg, self.mongo, self.extract = pg, mongo_db, extract
-        self.answer = answer or (lambda question: rag.answer(pg, question))
+        self.answer = answer or (lambda question, language: rag.answer(pg, question, language))
 
     # --- Steps ---
 
@@ -102,7 +109,8 @@ class CallGraph:
             raise ValueError(f"Visit {state['visit_id']} has no booking to call about.")
         update = {
             "customer": booking["name"], "appliance": booking["appliance"], "slot": booking["slot"],
-            "problem": booking["problem"], "landmark": booking["landmark"],
+            "language": booking["language"], "problem": booking["problem"],
+            "landmark": booking["landmark"],
             "stage": "menu", "turn": 0, "menu_misses": 0, "time_misses": 0, "detail_asks": 0, "say": "",
         }
         if booking["do_not_call"]:
@@ -111,6 +119,7 @@ class CallGraph:
 
     def calling_agent(self, state: CallState) -> dict:
         """The menu, and every change of mind: confirm, cancel, reschedule or not home."""
+        say = lines_for(state)
         if state["turn"] == 0:
             return {"say": say.greeting(state["customer"], state["appliance"], state["slot"])}
 
@@ -140,7 +149,7 @@ class CallGraph:
 
     def detail_agent(self, state: CallState) -> dict:
         """Settle the time, then collect the problem and landmark, asking for each at most twice."""
-        heard = heard_reply(state)
+        say, heard = lines_for(state), heard_reply(state)
         update = {"stage": "details"} | self.settle_time(state, heard)
         time_question = update.pop("time_question", "")
         now = {**state, **update}
@@ -164,6 +173,7 @@ class CallGraph:
 
     def settle_time(self, state: CallState, heard: CustomerReply | None) -> dict:
         """Work out when they want the visit. Adds `time_question` if that is still open."""
+        say = lines_for(state)
         settled = state["time_settled"]
         keep = None if state.get("not_home") else state["slot"]
         slot = heard.preferred_slot if heard else None
@@ -171,13 +181,12 @@ class CallGraph:
 
         def ask_again(prefix: str = "", part: str | None = None, miss: bool = True, **more) -> dict:
             free = postgres.open_slots(self.pg, state["visit_id"])
-            after = {"after_lunch": " after lunch", "before_lunch": " before lunch"}.get(part, "")
             if part:
                 free = [s for s in free if (s in AFTERNOON) == (part == "after_lunch")]
             return more | {
                 "decision": "reschedule", "time_settled": False, "wanted_day": None,
                 "time_misses": state["time_misses"] + miss,
-                "time_question": join(prefix, say.ask_time(free, keep, after)),
+                "time_question": join(prefix, say.ask_time(free, keep, part)),
             }
 
         if day and day.strip().lower() != "tomorrow":
@@ -201,10 +210,12 @@ class CallGraph:
 
     def agreed(self, state: dict, missing: list[str]) -> dict:
         """The call ends with a time that the customer accepted."""
+        say = lines_for(state)
         note = f" Not given: {', '.join(missing)}." if missing else ""
         if state.get("wanted_day"):
-            time = f", {say.SPOKEN[state['wanted_slot']]}" if state.get("wanted_slot") else ""
-            return {"say": say.another_day(state["wanted_day"] + time)} | end(
+            slot = state.get("wanted_slot")
+            time = f", {English.SPOKEN[slot]}" if slot else ""  # Reasons are for the office, in English.
+            return {"say": say.another_day(state["wanted_day"], slot)} | end(
                 "another_day", f"The customer asked for another day: {state['wanted_day']}{time}.{note}"
             )
         return {"say": say.confirmed(state["slot"])} | end(
@@ -237,22 +248,24 @@ class CallGraph:
             return update | {"say": ""} | self.hung_up(state)
         if kind == "speech":
             update["danger"] = mentions_danger(reply)
+            update["language"] = next_language(state, reply)
             try:
                 heard = self.extract(state["say"], reply)
             except ModelsFailed as error:
                 if update["danger"]:  # The keyword check still works without a model.
                     return update | {"problem": reply}
-                return update | {"say": say.FAILED} | end("failed", f"Both models failed. {error}")
+                return update | {"say": lines_for(state | update).FAILED} | end("failed", f"Both models failed. {error}")
             mongo.save_extraction(self.mongo, state["call_id"], turn, state["visit_id"], reply, heard.model_dump())
             update |= {
                 "heard": heard.model_dump(),
+                "language": next_language(state, reply, heard),
                 "danger": update["danger"] or heard.is_urgent,
                 "do_not_call": heard.do_not_call,
                 "problem": heard.problem or state.get("problem"),
                 "landmark": heard.landmark or state.get("landmark"),
             }
         if turn >= MAX_TURNS:
-            update |= {"say": say.TO_HUMAN} | end("needs_human", f"No result after {MAX_TURNS} turns.")
+            update |= {"say": lines_for(state | update).TO_HUMAN} | end("needs_human", f"No result after {MAX_TURNS} turns.")
         return update
 
     def hung_up(self, state: CallState) -> dict:
@@ -269,16 +282,16 @@ class CallGraph:
         reason = f"Possible danger: {state['reply']}"
         self.log_outcome(state["call_id"], state["visit_id"], "urgent", reason, state["attempt"])
         log.warning("URGENT, visit %s, %s: %s", state["visit_id"], state["customer"], reason)
-        return {"say": say.DANGER} | end("urgent", reason)
+        return {"say": lines_for(state).DANGER} | end("urgent", reason)
 
     def stop_calling(self, state: CallState) -> dict:
-        return {"say": say.DO_NOT_CALL} | end("do_not_call", "The customer asked us not to call again.")
+        return {"say": lines_for(state).DO_NOT_CALL} | end("do_not_call", "The customer asked us not to call again.")
 
     def faq_lookup(self, state: CallState) -> dict:
         """Answer from the FAQ and price list. Whatever they do not cover goes to a person."""
-        question = state["heard"]["question"]
+        say, question = lines_for(state), state["heard"]["question"]
         try:
-            found = self.answer(question)
+            found = self.answer(question, state.get("language", "english"))
             why = "Not covered by the FAQ or price list" if not found.text else "Only partly covered"
         except Exception as error:  # A broken search must not end the call.
             log.warning("FAQ lookup failed: %s", error)
@@ -312,7 +325,7 @@ class CallGraph:
         return {}
 
     def fail_run(self, state: CallState) -> dict:
-        raise CallFailed(state["reason"])
+        raise CallFailed(state["reason"], state["say"])
 
     def log_outcome(self, call_id: str, visit_id: int, outcome: str, reason: str, attempt: int) -> None:
         blocking = outcome in NEEDS_PERSON or (outcome == "no_answer" and attempt > 1)
@@ -403,6 +416,28 @@ def join(*parts: str) -> str:
 
 def heard_reply(state: CallState) -> CustomerReply | None:
     return CustomerReply(**state["heard"]) if state.get("heard") else None
+
+
+def lines_for(state: CallState) -> type[English] | type[Hindi]:
+    """The agent's lines in the language of the call."""
+    return lines(state.get("language", "english"))
+
+
+def next_language(state: CallState, reply: str, heard: CustomerReply | None = None) -> str:
+    """What the agent speaks after this reply. Key presses and silence never get here.
+
+    Without `heard`, when the models are down, only Hindi script tells us anything. Otherwise the
+    script is no guide: speech recognition sometimes writes an English word in Hindi letters.
+    """
+    if heard is None:
+        return "hindi" if re.search(r"[\u0900-\u097F]", reply) else state.get("language", "english")
+    if heard.language != "english":
+        return "hindi"
+    # Someone reporting danger is answered in the language they used, however few words that was.
+    danger = heard.is_urgent or mentions_danger(reply)
+    if danger or len(reply.split()) >= MIN_ENGLISH_WORDS:
+        return "english"
+    return state.get("language", "english")
 
 
 def spoken_key(reply: str) -> str | None:

@@ -32,7 +32,7 @@ class Case:
 # In this order, because case 3 frees the slot that the last call asks for.
 CASES = [
     Case("1", "Presses 7, then 1", 1, ["7", "1", "पानी लीक हो रहा है, शिव मंदिर के पास"],
-         "confirmed", "9-11", ["wrong_key", "key", "speech"], ["Sorry, I did not get that. Press 1"]),
+         "confirmed", "9-11", ["wrong_key", "key", "speech"], ["समझ नहीं आया। कल की visit confirm करने के लिए 1"]),
     Case("1b", "Presses 7 twice", 9, ["7", "7"],
          "needs_human", "2-4", ["wrong_key", "wrong_key"], ["not confirmed until then"], to_human=True),
     Case("2", "Does not answer, twice", 2, [None],
@@ -46,7 +46,7 @@ CASES = [
          ["3", "Can you come 11 to 1 instead?", "Theek hai, purana time hi rakho. AC thanda nahi karta, City Mall ke paas"],
          "confirmed", "9-11", ["key", "speech", "speech"], ["11 am to 1 pm is full tomorrow"]),
     Case("6", "Reports a burning smell", 6, ["1", "Geyser se jalne ki smell aa rahi hai"],
-         "urgent", "11-1", ["key", "speech"], ["switch it off and unplug it", "alerting our team right now"],
+         "urgent", "11-1", ["key", "speech"], ["switch बंद करके plug निकाल दें", "और 112 पर call करें"],
          to_human=True),
     Case("7", "Asks \"How much will the repair cost?\"", 7,
          ["How much will the repair cost?", "1", "AC is not cooling, near the post office"],

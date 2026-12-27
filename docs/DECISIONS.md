@@ -100,3 +100,19 @@ Each choice, why it was made and what else was considered. One later step in dec
 | Plain web calls to Sarvam, no SDK | Two requests, all in one file, so another provider means changing one file |
 
 **Checked on real speech:** 10 of my own recordings, all understood ([results](../results/speech_test.md)). With only 10 clips, the true rate could still be as low as about 70% (95% interval), and they were read aloud, not spoken on a phone line. The open Whisper model was not tested, so this shows that Sarvam is good enough here, not that it is better.
+
+## Added so that the agent speaks Hindi
+
+| Choice | Why |
+|---|---|
+| Open in the language on record, then follow the customer | A Hindi customer who only presses keys also hears Hindi. English customers hear the assignment's exact menu |
+| Everyday Hindi with common English words | It is how people speak on service calls |
+| Lines written in both languages, not translated by a model | Free, instant, and a price or promise cannot change. A test compares the numbers in each pair |
+| English needs 4 words to change the language, danger needs none | Hindi speakers also say "OK". Safety advice must be understood |
+| The model's language label decides, not the script | Speech recognition sometimes writes an English word in Hindi letters. The script is used only when both models are down |
+| The FAQ search still uses only the English entries | The embedding test stays valid, and Hindi questions already found the right entries |
+| One Sarvam voice made for mixed Hindi and English | The agent sounds like the same person after a change |
+| Reasons and the schedule stay in English | The office reads them |
+| The prompt now says that true/false fields are never null | "Use null for anything they did not say" made the 120b model put null in one, so Groq rejected every try and a clear "I want to confirm the visit" failed. A real voice call showed it |
+
+**Checked:** the 8 cases ([results](../results/test_cases.md)) and two spoken calls, one in Hindi and one that went from English to Hindi and back. The agent's audio was turned back into text, and its names, times and prices were right. These runs used the 120b model for the calls too, because the 20b model had no requests left that day.

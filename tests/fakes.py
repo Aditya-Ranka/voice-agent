@@ -9,17 +9,17 @@ EMPTY = {
     "question": None, "do_not_call": False, "language": "english",
 }
 HEARD = {  # The start of each line, and what it means.
-    "पानी लीक": {"problem": "water leak", "landmark": "Shiv temple"},
+    "पानी लीक": {"language": "hindi", "problem": "water leak", "landmark": "Shiv temple"},
     "Actually, I will not": {"intent": "not_home"},
     "Come sometime after": {"part_of_day": "after_lunch", "slot_is_vague": True},
-    "Pata nahi": {},
+    "Pata nahi": {"language": "hinglish"},
     "Can you come 11": {"intent": "reschedule", "preferred_slot": "11-1"},
-    "Theek hai": {"intent": "confirm", "preferred_slot": "9-11", "problem": "not cooling", "landmark": "City Mall"},
-    "Geyser se": {"problem": "burning smell", "is_urgent": True},
+    "Theek hai": {"language": "hinglish", "intent": "confirm", "preferred_slot": "9-11", "problem": "not cooling", "landmark": "City Mall"},
+    "Geyser se": {"language": "hinglish", "problem": "burning smell", "is_urgent": True},
     "How much": {"intent": "question", "question": "How much will the repair cost?"},
     "AC is not": {"problem": "not cooling", "landmark": "post office"},
     "Do not call": {"do_not_call": True},
-    "दोपहर 2": {"intent": "reschedule", "preferred_slot": "2-4", "problem": "does not spin", "landmark": "SBI"},
+    "दोपहर 2": {"language": "hindi", "intent": "reschedule", "preferred_slot": "2-4", "problem": "does not spin", "landmark": "SBI"},
 }
 
 
@@ -27,5 +27,5 @@ def hear(question: str, reply: str) -> CustomerReply:
     return CustomerReply(**EMPTY | next(heard for start, heard in HEARD.items() if reply.startswith(start)))
 
 
-def answer(question: str) -> Answer:
-    return Answer("The visit fee is Rs 299.", complete=False, entries=["Visit fee"])
+def answer(question: str, language: str) -> Answer:
+    return Answer("Visit fee Rs 299 है।" if language == "hindi" else "The visit fee is Rs 299.", complete=False, entries=["Visit fee"])

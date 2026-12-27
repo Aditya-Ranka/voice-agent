@@ -126,7 +126,7 @@ def create_app(schema: str = "public", mongo_name: str = "voice_agent", queue_na
         if not state.get("say"):
             raise HTTPException(404, "There is nothing to say.")
         with speech_errors():
-            return Response(speech.speak(state["say"]), media_type="audio/mpeg")
+            return Response(speech.speak(state["say"], state.get("language", "english")), media_type="audio/mpeg")
 
     @app.post("/transcribe")
     def transcribe(audio: Audio) -> dict:
@@ -193,7 +193,8 @@ def shown(state: dict) -> dict:
     outcome = state.get("outcome")
     return {
         "call_id": state["call_id"], "visit_id": state["visit_id"], "attempt": state["attempt"],
-        "turn": state["turn"], "say": state["say"], "outcome": outcome, "reason": state.get("reason") if outcome else None,
+        "turn": state["turn"], "say": state["say"], "language": state.get("language", "english"),
+        "outcome": outcome, "reason": state.get("reason") if outcome else None,
     }
 
 

@@ -8,4 +8,3 @@ Once the submission is done:
 - [ ] Real phone calls through Twilio or Exotel, with voicemail detection and human transfer (pattern: LiveKit outbound caller)
 - [ ] Confirmation calls to waiting-list customers
 - [ ] Compare Sarvam with the open Hinglish Whisper on the same recordings
-- [ ] Let the agent speak Hindi to customers who do

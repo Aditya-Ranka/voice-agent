@@ -11,6 +11,7 @@ from voice_agent.config import VOICE, VOICE_MODEL, require
 URL = "https://api.sarvam.ai"
 LISTEN_MODEL = "saaras:v4"
 MODE = "codemix"  # Hindi words in Hindi script, English words in English: how our prompts expect them.
+LANGUAGE_CODES = {"english": "en-IN", "hindi": "hi-IN"}  # Decides how numbers are read out.
 TRY_AGAIN = {429, 500, 502, 503, 504}
 
 
@@ -27,10 +28,11 @@ def transcribe(audio: bytes, content_type: str) -> str:
 
 
 @lru_cache(maxsize=200)  # The agent repeats many lines, and each one costs credits.
-def speak(text: str) -> bytes:
+def speak(text: str, language: str = "english") -> bytes:
     """The line as MP3 audio."""
     reply = _post("/text-to-speech", json={
-        "text": text, "language_code": "en-IN", "model": VOICE_MODEL, "speaker": VOICE, "output_audio_codec": "mp3",
+        "text": text, "language_code": LANGUAGE_CODES[language], "model": VOICE_MODEL, "speaker": VOICE,
+        "output_audio_codec": "mp3",
     })
     try:
         return base64.b64decode("".join(reply["audios"]), validate=True)

@@ -9,6 +9,7 @@ understand the reply, for example which slot "yes" refers to.
 They may speak Hindi, English or a mix, in either script.
 
 Fill in the fields from what the customer actually said. Use null for anything they did not say.
+The true/false fields are never null: use false unless they said it.
 Slots are 9-11 and 11-1 (before lunch), then 2-4 and 4-6 (after lunch).
 intent is what this reply asks for: not_home if they say they will be out, question if they
 only ask something, other if they only give details or are unclear.

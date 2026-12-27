@@ -2,10 +2,11 @@
 
 import pytest
 
+from voice_agent import messages
 from voice_agent.cases import CASES, check, fresh
 
 GOOD = {"outcome": "urgent", "slot": "11-1", "kinds": ["key", "speech"], "handoffs": [{}],
-        "lines": [("Agent", "Please switch it off and unplug it. I am alerting our team right now.")]}
+        "lines": [("Agent", messages.Hindi.DANGER)]}
 BURNING = next(case for case in CASES if case.name == "6")
 
 
@@ -20,7 +21,7 @@ def test_the_expected_result_passes():
 
 @pytest.mark.parametrize("wrong", [
     {"outcome": "confirmed"}, {"slot": None}, {"kinds": ["key"]}, {"handoffs": []},
-    {"lines": [("Customer", "switch it off and unplug it, alerting our team right now")]},
+    {"lines": [("Customer", messages.Hindi.DANGER)]}, {"lines": [("Agent", messages.English.DANGER)]},
 ])
 def test_any_difference_is_reported(wrong):
     assert check(BURNING, GOOD | wrong)

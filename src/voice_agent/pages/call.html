@@ -82,7 +82,7 @@ async function work(waiting, step) {
 function update(state) {
   call = state;
   if (state.say) {
-    show(state.say);
+    show(state.say).lang = state.language === "hindi" ? "hi" : "en";
     speak(state.call_id, state.turn);
   }
   if (!state.outcome) return;
