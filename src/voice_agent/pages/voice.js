@@ -80,3 +80,80 @@ export function hold(button, down, up) {
   button.addEventListener("keyup", (event) => { if (event.key === " " || event.key === "Enter") release(); });
   button.addEventListener("blur", release);
 }
+
+// A line that moves with the real sound: green while the agent speaks, dark while the customer does.
+export class VoiceLine {
+  still = matchMedia("(prefers-reduced-motion: reduce)");
+  levels = [];
+  colour = null; // Set while there is something to show.
+
+  constructor(canvas) {
+    this.canvas = canvas;
+    new ResizeObserver(() => this.draw()).observe(canvas);
+  }
+
+  // Browsers allow sound to be measured only after a click, so call this from one.
+  wake() {
+    this.context ??= new AudioContext();
+    this.meter ??= Object.assign(this.context.createAnalyser(), { fftSize: 512 });
+    this.context.resume();
+  }
+
+  // Without a running context the line stays flat, and the sound is played as usual.
+  get ready() { return this.context?.state === "running"; }
+
+  // An audio element can be connected only once, and must then also be sent on to the speakers.
+  player(audio) {
+    if (this.speaker || !this.ready) return;
+    this.speaker = this.context.createMediaElementSource(audio);
+    this.speaker.connect(this.meter);
+    this.speaker.connect(this.context.destination);
+  }
+
+  microphone(stream) {
+    if (!this.ready) return;
+    this.input = this.context.createMediaStreamSource(stream);
+    this.input.connect(this.meter);
+  }
+
+  start(colour) {
+    this.colour = colour;
+    if (!this.running) this.step();
+  }
+
+  stop() {
+    this.colour = null;
+    this.input?.disconnect();
+    this.input = null;
+  }
+
+  step() {
+    const sound = new Uint8Array(256), middle = (this.levels.length - 1) / 2;
+    if (this.colour) this.meter?.getByteFrequencyData(sound);
+    this.levels = this.levels.map((level, i) => {
+      const away = Math.abs(i - middle) / middle;
+      const loud = this.still.matches && this.colour ? .4 : sound[2 + Math.round(away * 60)] / 255;
+      return level + (loud * (1 - away ** 3) - level) * .3;
+    });
+    this.running = Boolean(this.colour) || this.levels.some((level) => level > .01);
+    this.draw();
+    if (this.running) requestAnimationFrame(() => this.step());
+  }
+
+  draw() {
+    const { canvas } = this, width = canvas.clientWidth, height = canvas.clientHeight, sharp = devicePixelRatio;
+    const bars = Math.max(2, Math.floor(width / 8));
+    if (this.levels.length !== bars) this.levels = Array(bars).fill(0);
+    canvas.width = width * sharp;
+    canvas.height = height * sharp;
+    const pen = canvas.getContext("2d");
+    pen.scale(sharp, sharp);
+    pen.fillStyle = this.last = this.colour ?? (this.running ? this.last : "#9fb0a7");
+    this.levels.forEach((level, i) => {
+      const tall = Math.max(3, level * height);
+      pen.beginPath();
+      pen.roundRect(i * 8, (height - tall) / 2, 3, tall, 1.5);
+      pen.fill();
+    });
+  }
+}

@@ -5,76 +5,103 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Repair visit call</title>
 <link rel="stylesheet" href="/pages/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 7v2M5 5v6M8 2v12M11 5v6M14 7v2' stroke='%230c6b4e' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
 <body>
-<main class="booth">
-  <header>
-    <div>
-      <h1>Take the repair service's call</h1>
-      <p class="profile" id="profile" aria-live="polite"></p>
-    </div>
-    <div class="dial">
-      <select id="visit" aria-label="Customer to play"></select>
-      <button class="solid" id="call" disabled>Start call</button>
-    </div>
-  </header>
-  <section class="window" id="talk-window" aria-live="polite">
-    <p class="empty">Choose a customer to play, then start the call. Reply in Hindi, English or both.</p>
-  </section>
-  <section class="phone" aria-label="Phone">
-    <div class="keys" id="keys"></div>
-    <button class="talk" id="talk" disabled>Hold to talk</button>
-    <form class="typed" id="typed">
-      <input id="text" aria-label="Type a reply" placeholder="Or type a reply" autocomplete="off" disabled>
-      <button class="solid" disabled>Send</button>
-    </form>
-    <button class="plain" id="hang-up" disabled>Hang up without replying</button>
-    <p class="problem" id="problem" role="alert"></p>
-  </section>
+<header class="top">
+  <div id="who"><strong>Repair visit calls</strong></div>
+  <a href="/record" id="record">Speech test</a>
+  <button id="hang-up" hidden>Hang up</button>
+</header>
+<main class="home" id="home">
+  <div>
+    <h1 class="huge">Who is the agent calling?</h1>
+    <p>Choose a customer and answer as them. Speak, type or press a key, in Hindi, English or both.</p>
+  </div>
+  <ul class="people" id="people"></ul>
 </main>
+<main class="stage" id="stage" hidden>
+  <section class="talk" id="talk-window" role="log" aria-label="Conversation" tabindex="0"><div class="lines" id="lines"></div></section>
+  <div class="voice"><canvas id="voice-line" aria-hidden="true"></canvas><span id="status" role="status"></span></div>
+</main>
+<p class="problem" id="problem" role="alert"></p>
+<footer id="foot" hidden>
+  <section class="reply" id="reply" aria-label="Your reply">
+    <div class="keys" id="keys"></div>
+    <form class="typed" id="typed">
+      <input id="text" aria-label="Type a reply" placeholder="Type a reply" autocomplete="off">
+      <button>Send</button>
+    </form>
+    <button class="main hold" id="talk">Hold to talk</button>
+  </section>
+</footer>
 <script type="module">
-import { send, Microphone, hold } from "/pages/voice.js";
+import { send, Microphone, VoiceLine, hold } from "/pages/voice.js";
 
 const $ = (id) => document.getElementById(id);
-const microphone = new Microphone(), voice = new Audio();
+const microphone = new Microphone(), voice = new Audio(), line = new VoiceLine($("voice-line"));
+const GREEN = "#0c6b4e", INK = "#13231c";
 const RESULT = {
   confirmed: "Visit confirmed", cancelled: "Visit cancelled", another_day: "Another day requested",
   urgent: "Urgent: passed to a person", do_not_call: "This customer will not be called again",
   booked: "New customer saved and booked", waiting_list: "New customer saved, on the waiting list",
   needs_human: "Passed to a person", no_answer: "No answer", failed: "Technical problem: passed to a person",
 };
-let call = null, busy = false;
+// The colour of a result. The heading always says the same thing in words.
+const TONE = { confirmed: "good", booked: "good", urgent: "urgent", needs_human: "care", failed: "care", no_answer: "care" };
+const TIME = { "9-11": "9 to 11 am", "11-1": "11 am to 1 pm", "2-4": "2 to 4 pm", "4-6": "4 to 6 pm" };
+let call = null, busy = false, visits = [], typing = false;
 
-for (const key of "1234567890") {
-  const button = document.createElement("button");
-  button.append(key, document.createElement("small"));
-  button.onclick = () => reply(key, `Pressed ${key}`);
-  $("keys").append(button);
-}
-
+// The agent only ever asks for these keys. The others still work on the keyboard.
 // A new customer has no visit to cancel or move: 1 only says that the details are right.
-function labelKeys(isNew) {
+function showKeys(isNew) {
   const words = isNew ? { 1: "Correct" } : { 1: "Confirm", 2: "Cancel", 3: "Reschedule" };
-  for (const button of $("keys").children) button.lastChild.textContent = words[button.firstChild.data] ?? "";
+  $("keys").replaceChildren(...Object.entries(words).map(([key, word]) => {
+    const button = make("button");
+    button.append(make("b", key), word);
+    button.onclick = () => reply(key, `Pressed ${key}`);
+    return button;
+  }));
 }
 
-function show(text, who = "") {
-  const line = Object.assign(document.createElement("p"), { className: `line ${who}`, textContent: text });
-  $("talk-window").append(line);
+function make(tag, text = "", className = "") {
+  return Object.assign(document.createElement(tag), { textContent: text, className });
+}
+
+// Keeps the newest line in view, also when a message or the result takes some of the space.
+function newest() {
   $("talk-window").scrollTop = $("talk-window").scrollHeight;
-  return line;
+}
+new ResizeObserver(newest).observe($("talk-window"));
+
+// The agent's newest sentence is large. Everything before it becomes small.
+function show(text, you = false) {
+  const said = make("p", "", you ? "said you" : `said now ${text.length > 130 ? "long" : ""}`);
+  if (!you) document.querySelector(".now")?.classList.remove("now", "long");
+  const words = make("span", text);
+  said.append(make("b", you ? "You" : "Agent"), words);
+  $("lines").append(said);
+  newest();
+  return words;
 }
 
 // How the customer is on this call, as the agent understands it.
 function showProfile({ hindi, ...flags }) {
   const on = Object.keys(flags).filter((flag) => flags[flag]);
-  $("profile").textContent = `This call: ${[hindi ? "Hindi" : "English", ...on].join(", ")}`;
+  $("profile").textContent = [hindi ? "Hindi" : "English", ...on].join(", ");
 }
 
 function refresh() {
   const open = call && !call.outcome && !busy;
-  document.querySelectorAll(".phone button, .phone input").forEach((element) => { element.disabled = !open; });
-  $("call").disabled = $("visit").disabled = busy || !$("visit").value || Boolean(call && !call.outcome);
+  document.querySelectorAll("#reply button, #reply input, #hang-up").forEach((element) => { element.disabled = !open; });
+  if (open) (typing ? $("text") : $("talk")).focus(); // Space then talks.
+}
+
+function home() {
+  call = null;
+  $("home").hidden = $("record").hidden = false;
+  $("stage").hidden = $("foot").hidden = $("hang-up").hidden = true;
+  $("who").replaceChildren(make("strong", "Repair visit calls"));
 }
 
 // Runs one step at a time, and shows a problem without losing the call.
@@ -82,14 +109,14 @@ async function work(waiting, step) {
   busy = true;
   $("problem").textContent = "";
   refresh();
-  const line = show(waiting, "waiting");
+  $("status").textContent = waiting;
   try {
     await step();
   } catch (error) {
     $("problem").textContent = error.message;
   }
-  line.remove();
   busy = false;
+  $("status").textContent = !call || call.outcome ? "" : voice.paused ? "Your turn" : "Speaking";
   refresh();
 }
 
@@ -103,25 +130,30 @@ function update(state) {
   if (!state.outcome) return;
   microphone.close();
   listVisits().catch(() => {}); // Only refreshes the statuses in the list.
-  const box = Object.assign(document.createElement("div"), { className: "result" });
-  box.append(Object.assign(document.createElement("strong"), { textContent: RESULT[state.outcome] ?? state.outcome }), state.reason);
+  const box = make("section", "", `result ${TONE[state.outcome] ?? ""}`), words = make("div"), actions = make("div", "", "actions");
+  words.append(make("h2", RESULT[state.outcome] ?? state.outcome), make("p", state.reason));
+  box.append(words, actions);
   if (state.new_customer) {
-    const card = document.createElement("dl");
-    for (const [label, value] of Object.entries(state.new_customer))
-      card.append(Object.assign(document.createElement("dt"), { textContent: label }),
-                  Object.assign(document.createElement("dd"), { textContent: value ?? "Not known" }));
+    const card = make("dl");
+    for (const [label, value] of Object.entries(state.new_customer)) {
+      const pair = make("div");
+      pair.append(make("dt", label), make("dd", value ?? "Not known"));
+      card.append(pair);
+    }
     box.append(card);
   }
-  const next = (label, about, attempt) => {
-    const button = Object.assign(document.createElement("button"), { className: "solid", textContent: label });
-    button.onclick = () => start(about, attempt);
-    box.append(document.createElement("br"), button);
+  const action = (label, run, className = "") => {
+    const button = make("button", label, className);
+    button.onclick = run;
+    actions.append(button);
   };
+  action("All customers", () => { voice.pause(); home(); });
   if (state.outcome === "no_answer" && state.attempt === 1)
-    next("Call the second time", state.enquiry_id ? { enquiry_id: state.enquiry_id } : { visit_id: state.visit_id }, 2);
-  if (state.outcome === "booked") next("Later: the confirmation call", { visit_id: state.visit_id }, 1);
-  $("talk-window").append(box);
-  $("talk-window").scrollTop = $("talk-window").scrollHeight;
+    action("Call the second time", () => start(state.enquiry_id ? { enquiry_id: state.enquiry_id } : { visit_id: state.visit_id }, 2), "next");
+  if (state.outcome === "booked") action("Later: the confirmation call", () => start({ visit_id: state.visit_id }), "next");
+  $("hang-up").hidden = $("reply").hidden = true;
+  $("foot").append(box);
+  actions.lastChild.focus();
 }
 
 // The text is on screen already, so a failure here only costs the sound.
@@ -131,29 +163,48 @@ async function speak(id, turn) {
     if (call.call_id !== id || call.turn !== turn) return; // They have replied by now.
     URL.revokeObjectURL(voice.src);
     voice.src = URL.createObjectURL(sound);
+    line.player(voice);
     await voice.play();
   } catch (error) {
     if (call.call_id === id && call.turn === turn) $("problem").textContent = `No sound: ${error.message}`;
   }
 }
 
+voice.onplaying = () => {
+  line.start(GREEN);
+  $("status").textContent = "Speaking";
+};
+voice.onpause = voice.onended = () => {
+  if ($("talk").classList.contains("on")) return; // They interrupted, and the line now shows their voice.
+  line.stop();
+  if (!busy) $("status").textContent = !call || call.outcome ? "" : "Your turn";
+};
+
 // `about` is a visit or an enquiry. Without either, somebody new has just asked about a repair.
 function start(about, attempt = 1) {
-  $("talk-window").replaceChildren();
-  $("profile").textContent = "";
-  labelKeys(!about?.visit_id);
+  const visit = visits.find((v) => v.id === about?.visit_id);
+  voice.pause();
+  line.wake();
+  call = null;
+  typing = false; // So that a number is a key, not text.
+  $("home").hidden = $("record").hidden = true;
+  $("stage").hidden = $("foot").hidden = $("hang-up").hidden = $("reply").hidden = false;
+  document.querySelector(".result")?.remove();
+  $("lines").replaceChildren();
+  $("who").replaceChildren(make("h1", visit?.name ?? "New customer"), make("span", visit ? describe(visit) : "Asked about a repair"), ". ", Object.assign(make("span"), { id: "profile" }));
+  showKeys(!about?.visit_id);
   return work("Calling", async () => {
     about ??= await (await send("POST", "/enquiries")).json();
     update(await (await send("POST", "/browser-calls", { ...about, attempt })).json());
-    if (about.visit_id) $("visit").value = about.visit_id;
     if (!call.outcome) await microphone.open();
-  });
+  }).then(() => { if (!call) home(); });
 }
 
 function reply(text, shown = text) {
   if (!call || call.outcome || busy) return;
+  line.wake();
   voice.pause();
-  show(shown, "you");
+  show(shown, true);
   return work("One moment", () => answer(text));
 }
 
@@ -161,17 +212,23 @@ async function answer(text) {
   update(await (await send("POST", `/browser-calls/${call.call_id}/reply`, { turn: call.turn, text })).json());
 }
 
-$("call").onclick = () => start($("visit").value === "new" ? null : { visit_id: Number($("visit").value) });
-$("visit").onchange = () => labelKeys($("visit").value === "new");
-$("hang-up").onclick = () => reply(null, "(hung up)");
+$("hang-up").onclick = () => reply(null, "Hung up");
 $("typed").onsubmit = (event) => {
   event.preventDefault();
+  typing = true;
   const text = $("text").value.trim();
   $("text").value = "";
   if (text) reply(text);
 };
 
+addEventListener("keydown", (event) => {
+  if (/^[0-9]$/.test(event.key) && event.target !== $("text") && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat)
+    reply(event.key, `Pressed ${event.key}`);
+});
+
 hold($("talk"), async () => {
+  typing = false;
+  line.wake();
   voice.pause();
   $("problem").textContent = "";
   try {
@@ -183,16 +240,21 @@ hold($("talk"), async () => {
   microphone.start((recording) => {
     $("talk").classList.remove("on");
     $("talk").textContent = "Hold to talk";
+    line.stop();
+    $("status").textContent = "Your turn";
     if (!recording) return void ($("problem").textContent = "Keep holding the button while you speak.");
     work("Listening to your reply", async () => {
       const { text } = await (await send("POST", "/transcribe", recording)).json();
       if (!text) throw new Error("No words were heard. Hold the button and say it again.");
-      show(text, "you");
+      show(text, true);
       await answer(text);
     });
   });
   $("talk").classList.add("on");
-  $("talk").textContent = "Speak, then let go";
+  $("talk").textContent = "Let go to send";
+  $("status").textContent = "Listening";
+  line.microphone(microphone.stream);
+  line.start(INK);
 }, () => microphone.stop());
 
 // Closing the page is hanging up.
@@ -204,18 +266,24 @@ addEventListener("pagehide", () => {
   });
 });
 
+const describe = (v) => `${v.appliance}, ${TIME[v.slot]}`;
+
 async function listVisits() {
-  const visits = await (await send("GET", "/visits")).json(), chosen = $("visit").value;
-  $("visit").replaceChildren(...visits.map((v) => new Option(`${v.name}, ${v.appliance}, ${v.slot} (${v.status})`, v.id)),
-                             new Option("New customer, who asked about a repair", "new"));
-  if ([...$("visit").options].some((option) => option.value === chosen)) $("visit").value = chosen;
-  return visits;
+  visits = await (await send("GET", "/visits")).json();
+  const row = (name, about, onclick, className = "") => {
+    const item = make("li", "", className), button = make("button");
+    button.append(make("b", name), make("span", about));
+    button.onclick = onclick;
+    item.append(button);
+    return item;
+  };
+  $("people").replaceChildren(
+    ...visits.map((v) => row(v.name, describe(v) + (v.status === "booked" ? "" : `, ${v.status}`), () => start({ visit_id: v.id }))),
+    row("A new customer", "asked about a repair", () => start(null), "new"));
 }
 
 try {
-  labelKeys(false);
-  const visits = await listVisits();
-  refresh();
+  await listVisits();
   if (!visits.length) throw new Error("There are no visits. Load the mock data first: see the README.");
 } catch (error) {
   $("problem").textContent = error.message;

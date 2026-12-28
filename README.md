@@ -141,7 +141,7 @@ flowchart LR
     S --> C[Later: the normal<br/>confirmation call]
 ```
 
-- To try it, load the data with `seed --reset --demo`, run `serve` and choose **New customer**. The free slot is 4 to 6 pm with a technician who repairs washing machines, geysers and microwaves.
+- To try it, load the data with `seed --reset --demo`, run `serve` and choose **A new customer**. The free slot is 4 to 6 pm with a technician who repairs washing machines, geysers and microwaves.
 - **Nothing is saved as a customer before they agree to the read-back.** If they hang up, report danger or ask not to be called, there is no profile, and the office sees the call.
 - The agent offers only times that are free with a technician who has the skill. If there are none, they join the waiting list. If they name another day, the office arranges it.
 - It starts in English, follows the customer, and saves the language they end up using.

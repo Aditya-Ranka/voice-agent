@@ -5,68 +5,93 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Record the speech test</title>
 <link rel="stylesheet" href="/pages/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 7v2M5 5v6M8 2v12M11 5v6M14 7v2' stroke='%230c6b4e' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
 <body>
-<main class="sheet">
-  <h1>Record the speech test</h1>
-  <p>Hold a button, read the sentence as you would on the phone, then let go. Record again to replace a take.
-    The recordings are saved in this project's folder. Running the test sends them to Sarvam.</p>
-  <p class="problem" id="problem" role="alert"></p>
-  <ol id="clips"></ol>
-  <p id="progress"></p>
+<header class="top">
+  <div><strong>Record the speech test</strong><span id="progress" role="status"></span></div>
+  <a href="/">Back to the calls</a>
+</header>
+<main class="read">
+  <h1 class="huge" id="say"></h1>
+  <p id="hint"></p>
+  <div class="voice"><canvas id="voice-line" aria-hidden="true"></canvas><audio id="sound" controls hidden></audio></div>
+  <p>Read it as you would on the phone. Recordings stay in this project's folder until you run the test (<code>voice_agent.cli clips</code>), which sends them to Sarvam.</p>
 </main>
+<p class="problem" id="problem" role="alert"></p>
+<footer class="reply steps">
+  <button id="back">Previous sentence</button>
+  <button class="main hold" id="talk">Hold to record</button>
+  <button id="next">Next sentence</button>
+</footer>
 <script type="module">
-import { send, Microphone, hold } from "/pages/voice.js";
+import { send, Microphone, VoiceLine, hold } from "/pages/voice.js";
 
-const microphone = new Microphone(), problem = document.getElementById("problem");
-const list = document.getElementById("clips");
-const make = (tag, more) => Object.assign(document.createElement(tag), more);
+const $ = (id) => document.getElementById(id);
+const microphone = new Microphone(), line = new VoiceLine($("voice-line"));
+let clips = [], at = 0, busy = false;
 
-function progress() {
-  const done = list.querySelectorAll(".done").length, all = list.children.length;
-  document.getElementById("progress").textContent = done === all
-    ? "All recorded. Now run: uv run python -m voice_agent.cli clips" : `${done} of ${all} recorded.`;
+function show() {
+  const clip = clips[at], done = clips.filter((c) => c.recorded).length;
+  $("say").textContent = clip.say;
+  $("say").lang = /[\u0900-\u097f]/.test(clip.say) ? "hi" : "en";
+  $("hint").textContent = clip.hint;
+  $("talk").textContent = busy ? "Saving" : clip.recorded ? "Hold to record again" : "Hold to record";
+  $("sound").hidden = !clip.sound;
+  if (clip.sound) $("sound").src = clip.sound;
+  $("talk").disabled = busy;
+  $("back").disabled = busy || at === 0;
+  $("next").disabled = busy || at === clips.length - 1;
+  $("progress").textContent = `Sentence ${at + 1} of ${clips.length}. ` + (done === clips.length
+    ? "All recorded." : `${done} recorded.`);
 }
 
-try {
-  for (const clip of await (await send("GET", "/clips")).json()) {
-    const row = make("li", { className: clip.recorded ? "done" : "" });
-    const text = make("div"), button = make("button", { className: "talk" }), sound = make("audio", { controls: true, hidden: true });
-    const label = () => { button.textContent = row.classList.contains("done") ? "Hold to record again" : "Hold to record"; };
-    text.append(make("p", { textContent: clip.say }), make("small", { textContent: clip.hint }));
-    row.append(text, button, sound);
-    list.append(row);
-    label();
-    hold(button, async () => {
-      problem.textContent = "";
-      try {
-        await microphone.open();
-      } catch (error) {
-        problem.textContent = error.message;
-        return false;
-      }
-      microphone.start(async (recording) => {
-        button.classList.remove("on");
-        label();
-        if (!recording) return void (problem.textContent = "Keep holding the button while you speak.");
-        try {
-          await send("PUT", `/clips/${clip.id}`, recording);
-          row.classList.add("done");
-          sound.src = URL.createObjectURL(recording);
-          sound.hidden = false;
-        } catch (error) {
-          problem.textContent = `Not saved: ${error.message}`;
-        }
-        label();
-        progress();
-      });
-      button.classList.add("on");
-      button.textContent = "Speak, then let go";
-    }, () => microphone.stop());
+function move(by) {
+  at += by;
+  $("problem").textContent = "";
+  show();
+}
+$("back").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+
+hold($("talk"), async () => {
+  $("problem").textContent = "";
+  $("sound").pause();
+  line.wake();
+  try {
+    await microphone.open();
+  } catch (error) {
+    $("problem").textContent = error.message;
+    return false;
   }
-  progress();
+  const clip = clips[at];
+  microphone.start(async (recording) => {
+    $("talk").classList.remove("on");
+    line.stop();
+    busy = Boolean(recording);
+    show();
+    if (!recording) return void ($("problem").textContent = "Keep holding the button while you speak.");
+    try {
+      await send("PUT", `/clips/${clip.id}`, recording);
+      Object.assign(clip, { recorded: true, sound: URL.createObjectURL(recording) });
+    } catch (error) {
+      $("problem").textContent = `Not saved: ${error.message}`;
+    }
+    busy = false;
+    show();
+  });
+  $("back").disabled = $("next").disabled = true;
+  $("talk").classList.add("on");
+  $("talk").textContent = "Let go to save";
+  line.microphone(microphone.stream);
+  line.start("#13231c");
+}, () => microphone.stop());
+
+try {
+  clips = await (await send("GET", "/clips")).json();
+  show();
 } catch (error) {
-  problem.textContent = error.message;
+  $("problem").textContent = error.message;
 }
 </script>
 </body>

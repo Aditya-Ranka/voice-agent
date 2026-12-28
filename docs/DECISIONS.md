@@ -167,3 +167,18 @@ Each choice, why it was made and what else was considered. One later step in dec
 **Found by the first call with the real model:** "14 MG Road, near the Shiv temple" was taken as Hinglish because of the names, so the agent changed to Hindi. The prompt now has an example of this. "Not working" was also accepted as the fault, so code now ignores such phrases and the agent asks what is wrong.
 
 **Checked with the real model** (20b, temporary data, typed replies): one call in English with a corrected house number and the confirmation call after it, and one in Hindi with a question about the fee in the middle. Both were saved correctly.
+
+## Redesign of the pages
+
+| Choice | Made by | Why |
+|---|---|---|
+| A complete rework: minimal, clean and professional | Me | It is the first thing a reviewer sees. A first version, with a side panel and a keypad, was dropped |
+| "One sentence", chosen from three designs | Me | A call is one sentence at a time, so the agent's current sentence is the page. Earlier lines stay above it, small |
+| Download one free font and serve it from the app | Me | Nothing loads from another site during a demo |
+| The font is Anek, by the Indian foundry Ek Type | Claude | Hindi and English are drawn as one family, and many of the lines mix both |
+| The line under the sentence is drawn from the real sound | Claude | It shows who is speaking: green for the agent, black for the customer |
+| Only keys 1 to 3 are shown | Claude | The agent never asks for another. The other digits still work on the keyboard |
+| The result takes the place of the controls, in green, amber or dark red | Claude | The call is over, so there is nothing left to press. The heading says the same as the colour |
+| No UI framework | Claude | There are two pages |
+
+I used two public design guides, Anthropic's frontend-design and Impeccable. Text contrast is at least 4.5 to 1, and motion stops for people who turn it off in their system.
