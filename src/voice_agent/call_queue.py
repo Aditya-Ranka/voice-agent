@@ -47,7 +47,9 @@ class CallQueue:
         with self.conn.transaction():
             self.conn.execute("SELECT pg_advisory_xact_lock(hashtext('voice_agent queue setup'))")
             self.conn.execute("CREATE EXTENSION IF NOT EXISTS pgmq")
-            for name in (self.name, self.parked):
+            # pgmq.create can fail for a queue that exists, if its table no longer belongs to the extension.
+            existing = {row["queue_name"] for row in self.conn.execute("SELECT queue_name FROM pgmq.meta")}
+            for name in {self.name, self.parked} - existing:
                 self.conn.execute("SELECT pgmq.create(%s)", (name,))
 
     def clear(self) -> None:

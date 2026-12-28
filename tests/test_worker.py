@@ -252,3 +252,12 @@ def test_a_call_survives_a_crash_at_every_single_save(shop):
         if not crashed:
             break
     assert saves > 15 and not crashed
+
+
+def test_setting_up_a_queue_that_exists_changes_nothing(shop):
+    """Every start of the server or a worker does this. On our database, the tables of older queues
+    no longer belonged to the extension, and then pgmq.create fails."""
+    shop.queue.send(Job.new(1))
+    shop.pg.execute(f"ALTER EXTENSION pgmq DROP TABLE pgmq.q_{shop.queue.name}")
+    shop.queue.setup()
+    assert shop.queue.take().visit_id == 1
